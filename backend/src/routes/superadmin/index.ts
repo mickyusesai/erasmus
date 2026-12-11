@@ -12,8 +12,11 @@ import { projectEmailContext } from '../../services/email/context.js';
 import { AI_JOB_LABELS, estimateCostUsd, type AiJob } from '../../services/ai/usageLog.js';
 import { linkCustomersByHand, listAffiliateCustomers, MAX_CUSTOMERS_PER_REQUEST, unlinkCustomerAddedByHand } from '../../services/affiliate/customers.js';
 import { progressOfOrganisations, progressStage } from '../../services/organisation/progress.js';
+import { LAST_SEEN_SINCE } from '../../services/organisation/lastSeen.js';
 
 const router = Router();
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** An organisation as it may leave the server: without what only the server needs to know */
 function withoutSecrets<T extends { passwordHash: string; passwordResetToken: string | null }>(organisation: T): Omit<T, 'passwordHash' | 'passwordResetToken'> {
@@ -127,12 +130,15 @@ router.get('/organisations', asyncHandler(async (req: Request, res: Response) =>
         // An organisation's own projects: its practice project (made-up participants) is none
         select: { projects: { where: { isPracticeProject: false } } },
       },
+      // The affiliate this organisation is a customer of, if any
+      customerLink: { select: { createdAt: true, addedBy: true, affiliate: { select: { name: true, affiliateCode: true } } } },
     },
   });
 
   // Calculate stats (the onboarding test account is listed, but not counted)
   const real = organisations.filter((org) => !org.isTestAccount);
   const totalOrganisations = real.length;
+  const signedUpSince = (days: number) => real.filter((org) => org.createdAt.getTime() > Date.now() - days * DAY_MS).length;
   const totalProjects = real.reduce((sum: number, org: any) => sum + org._count.projects, 0);
   const totalCreditsOutstanding = real.reduce((sum: number, org: any) => sum + org.projectCredits, 0);
 
@@ -142,13 +148,27 @@ router.get('/organisations', asyncHandler(async (req: Request, res: Response) =>
   res.json({
     organisations: organisations.map((org) => {
       const reached = progress.get(org.id)!;
-      return { ...withoutSecrets(org), progress: { ...reached, stage: progressStage(reached) } };
+      const { customerLink, ...own } = withoutSecrets(org);
+      return {
+        ...own,
+        progress: { ...reached, stage: progressStage(reached) },
+        cameVia: customerLink && {
+          affiliateName: customerLink.affiliate.name,
+          affiliateCode: customerLink.affiliate.affiliateCode,
+          since: customerLink.createdAt,
+          addedByHand: !!customerLink.addedBy,
+        },
+      };
     }),
     stats: {
       totalOrganisations,
       totalProjects,
       totalCreditsOutstanding,
+      signedUpLast7Days: signedUpSince(7),
+      signedUpLast30Days: signedUpSince(30),
     },
+    // "Last active" has only been kept since this day: no moment means not back since
+    lastSeenSince: LAST_SEEN_SINCE,
   });
 }));
 

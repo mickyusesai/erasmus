@@ -19,6 +19,11 @@ export interface OrganisationProgress {
   submitted: number;
   /** Completed purchases */
   purchases: number;
+  /** What those purchases came to, in cents */
+  paidCents: number;
+  lastPurchaseAt: Date | null;
+  /** The own project made last, to know what the organisation is busy with */
+  latestProject: { name: string; country: string; startDate: Date; endDate: Date } | null;
   /** When the three-day reminder went out, if it did */
   reminderSentAt: Date | null;
 }
@@ -46,7 +51,12 @@ export async function progressOfOrganisations(
   organisations: { id: string; onboarding: Prisma.JsonValue | null; onboardingReminderSentAt: Date | null }[]
 ): Promise<Map<string, OrganisationProgress>> {
   const [projects, counts, purchases, practicePeople] = await Promise.all([
-    prisma.project.groupBy({ by: ['organisationId'], where: { isPracticeProject: false }, _count: { _all: true } }),
+    // Newest first, so the first one met for an organisation is its latest
+    prisma.project.findMany({
+      where: { isPracticeProject: false },
+      orderBy: { createdAt: 'desc' },
+      select: { organisationId: true, name: true, country: true, startDate: true, endDate: true },
+    }),
     prisma.$queryRaw<ParticipantCounts[]>(Prisma.sql`
       select p."organisationId",
              count(*) as participants,
@@ -55,16 +65,27 @@ export async function progressOfOrganisations(
       from "Participant" x join "Project" p on p.id = x."projectId"
       where not p."isPracticeProject"
       group by p."organisationId"`),
-    prisma.purchase.groupBy({ by: ['organisationId'], where: { status: 'COMPLETED' }, _count: { _all: true } }),
+    prisma.purchase.groupBy({
+      by: ['organisationId'],
+      where: { status: 'COMPLETED' },
+      _count: { _all: true },
+      _sum: { amountCents: true },
+      _max: { completedAt: true },
+    }),
     prisma.participant.findMany({
       where: { project: { isPracticeProject: true } },
       select: { id: true, email: true, firstName: true, status: true, reopenedAt: true, magicLinkToken: true, project: { select: { id: true, organisationId: true } } },
     }),
   ]);
 
-  const projectCount = new Map(projects.map((p) => [p.organisationId, p._count._all]));
+  const projectCount = new Map<string, number>();
+  const latestProject = new Map<string, NonNullable<OrganisationProgress['latestProject']>>();
+  for (const { organisationId, ...project } of projects) {
+    projectCount.set(organisationId, (projectCount.get(organisationId) ?? 0) + 1);
+    if (!latestProject.has(organisationId)) latestProject.set(organisationId, project);
+  }
   const participantCount = new Map(counts.map((c) => [c.organisationId, c]));
-  const purchaseCount = new Map(purchases.map((p) => [p.organisationId, p._count._all]));
+  const bought = new Map(purchases.map((p) => [p.organisationId, p]));
   const practice = new Map<string, { projectId: string; people: PracticeParticipant[] }>();
   for (const person of practicePeople) {
     const entry = practice.get(person.project.organisationId) ?? { projectId: person.project.id, people: [] };
@@ -82,7 +103,10 @@ export async function progressOfOrganisations(
       participants: Number(own?.participants ?? 0),
       invited: Number(own?.invited ?? 0),
       submitted: Number(own?.submitted ?? 0),
-      purchases: purchaseCount.get(org.id) ?? 0,
+      purchases: bought.get(org.id)?._count._all ?? 0,
+      paidCents: bought.get(org.id)?._sum.amountCents ?? 0,
+      lastPurchaseAt: bought.get(org.id)?._max.completedAt ?? null,
+      latestProject: latestProject.get(org.id) ?? null,
       reminderSentAt: org.onboardingReminderSentAt,
     });
   }

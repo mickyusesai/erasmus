@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { superAdminToken } from '../../utils/superAdminSession';
 
 const API_BASE = import.meta.env.VITE_API_URL
   ? `${import.meta.env.VITE_API_URL.replace(/\/$/, '')}/api`
@@ -40,7 +41,7 @@ export function AiUsagePanel() {
   const { data, isLoading, error } = useQuery<AiUsageReport>({
     queryKey: ['super-admin-ai-usage', days],
     queryFn: async () => {
-      const token = localStorage.getItem('super-admin-token');
+      const token = superAdminToken();
       const res = await fetch(`${API_BASE}/super-admin/ai-usage?days=${days}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });

@@ -1,4 +1,5 @@
 import { clsx } from 'clsx';
+import { shortDay } from '../../utils/sinceWhen';
 
 /** How far an organisation has come since signing up (from GET /super-admin/organisations) */
 export interface OrganisationProgress {
@@ -11,8 +12,52 @@ export interface OrganisationProgress {
   submitted: number;
   /** Completed purchases */
   purchases: number;
+  /** What those purchases came to, in cents */
+  paidCents?: number;
+  lastPurchaseAt?: string | null;
+  /** The own project made last */
+  latestProject?: { name: string; country: string; startDate: string; endDate: string } | null;
   reminderSentAt: string | null;
   stage: 'SIGNED_UP' | 'PROJECT' | 'PARTICIPANTS' | 'INVITED' | 'SUBMISSION';
+}
+
+const some = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * The same progress in plain sentences, so that it can also be read without the colours
+ * (by a screen reader, or by an assistant that reads the page as text).
+ */
+export function progressInWords(progress: OrganisationProgress): string[] {
+  const lines: string[] = [];
+  const practice = progress.practiceSteps;
+  lines.push(
+    practice === null
+      ? 'No practice project'
+      : practice === 0
+        ? 'Practice project: not started'
+        : practice >= 5
+          ? 'Practice project: finished'
+          : `Practice project: ${practice} of 5 steps done`
+  );
+
+  if (progress.projects === 0) {
+    lines.push('No project of its own yet');
+  } else {
+    const latest = progress.latestProject;
+    const people =
+      progress.participants === 0
+        ? 'no participants yet'
+        : `${some(progress.participants, 'participant')}, ${progress.invited} invited, ${progress.submitted} handed in`;
+    lines.push(`${some(progress.projects, 'own project')}: ${people}`);
+    if (latest) lines.push(`Latest project: ${latest.name} (${latest.country}, ${shortDay(latest.startDate)} to ${shortDay(latest.endDate)})`);
+  }
+
+  lines.push(
+    progress.purchases === 0
+      ? 'Nothing bought'
+      : `Bought ${some(progress.purchases, 'time')}, €${((progress.paidCents ?? 0) / 100).toFixed(2)} in total${progress.lastPurchaseAt ? `, last on ${shortDay(progress.lastPurchaseAt)}` : ''}`
+  );
+  return lines;
 }
 
 /**
@@ -56,11 +101,16 @@ export function ProgressCell({ progress }: { progress?: OrganisationProgress }) 
           </span>
         ))}
       </div>
-      {progress.reminderSentAt && (
-        <p className="text-[10px] text-gray-500 mt-1" title="The one reminder for an organisation that had not got going three days after signing up">
-          Reminded on {new Date(progress.reminderSentAt).toLocaleDateString()}
-        </p>
-      )}
+      <ul className="mt-1.5 space-y-0.5 text-xs text-gray-400" data-progress-words>
+        {progressInWords(progress).map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+        {progress.reminderSentAt && (
+          <li title="The one reminder for an organisation that had not got going three days after signing up">
+            Reminder email sent on {shortDay(progress.reminderSentAt)}
+          </li>
+        )}
+      </ul>
     </div>
   );
 }

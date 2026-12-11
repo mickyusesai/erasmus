@@ -13,6 +13,7 @@ import {
   SuperAdminParticipantSummary,
   SuperAdminPurchase,
 } from '../../services/api';
+import { superAdminToken } from '../../utils/superAdminSession';
 
 function statusBadge(status: string) {
   const map: Record<string, string> = {
@@ -301,7 +302,7 @@ export default function SuperAdminOrgDetail() {
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    const token = localStorage.getItem('super-admin-token');
+    const token = superAdminToken();
     if (!token) navigate('/super-admin/login');
   }, [navigate]);
 

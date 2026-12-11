@@ -49,6 +49,10 @@ model Organisation {
   // When the one reminder went out to an organisation that had not got going three days after
   // signing up (services/organisation/onboardingReminder.ts). Never sent twice.
   onboardingReminderSentAt DateTime?
+  // When the organisation was last signed in and doing something (services/organisation/lastSeen.ts).
+  // Written at most once every ten minutes; a support session does not count. Empty for an
+  // organisation that has not been back since this was first kept (LAST_SEEN_SINCE).
+  lastSeenAt              DateTime?
 
   // Accountant / invoicing details (optional; shown on audit PDFs and on Stripe invoices)
   legalName               String?   // Official registered name, if different from display name

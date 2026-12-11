@@ -1,20 +1,22 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { LogOut, Building2, CreditCard, Users, Plus, RefreshCw, ExternalLink, TrendingUp, CheckCircle, ToggleLeft, ToggleRight, Sparkles, KeyRound, FlaskConical } from 'lucide-react';
+import { LogOut, Building2, CreditCard, Users, Plus, RefreshCw, TrendingUp, CheckCircle, ToggleLeft, ToggleRight, Sparkles, KeyRound, FlaskConical, UserPlus } from 'lucide-react';
 import { AiUsagePanel } from '../../components/superadmin/AiUsagePanel';
 import { SupportKeysPanel } from '../../components/superadmin/SupportKeysPanel';
 import { TestAccountPanel } from '../../components/superadmin/TestAccountPanel';
 import { AffiliateCustomersModal } from '../../components/superadmin/AffiliateCustomersModal';
-import { ProgressCell, type OrganisationProgress } from '../../components/superadmin/ProgressCell';
+import { OrganisationsPanel, type Organisation } from '../../components/superadmin/OrganisationsPanel';
+import { forgetSuperAdminToken, hasSuperAdminSession, sessionEnds, superAdminToken } from '../../utils/superAdminSession';
+import { longDay } from '../../utils/longDay';
 
 const API_BASE = import.meta.env.VITE_API_URL
   ? `${import.meta.env.VITE_API_URL.replace(/\/$/, '')}/api`
   : '/api';
 
 function getSuperAdminHeaders(): HeadersInit {
-  const token = localStorage.getItem('super-admin-token');
+  const token = superAdminToken();
   return {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -23,25 +25,6 @@ function getSuperAdminHeaders(): HeadersInit {
 
 function centsToEur(cents: number): string {
   return `€${(cents / 100).toFixed(2)}`;
-}
-
-interface Organisation {
-  id: string;
-  name: string;
-  email: string;
-  projectCredits: number;
-  hasAnnualLicense: boolean;
-  annualLicenseExpiresAt?: string;
-  foundingCreditClaimed: boolean;
-  foundingCreditUsed: boolean;
-  isActive: boolean;
-  isTestAccount?: boolean;
-  createdAt: string;
-  _count: {
-    projects: number;
-  };
-  /** How far the organisation has come since signing up */
-  progress?: OrganisationProgress;
 }
 
 interface AffiliateOrg {
@@ -85,13 +68,14 @@ export default function SuperAdminDashboard() {
   const [customersOfAffiliateId, setCustomersOfAffiliateId] = useState<string | null>(null);
 
   useEffect(() => {
-    const token = localStorage.getItem('super-admin-token');
-    if (!token) {
+    // No login in this browser, or one that has run out: sign in again
+    if (!hasSuperAdminSession()) {
+      forgetSuperAdminToken();
       navigate('/super-admin/login');
     }
   }, [navigate]);
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['super-admin-organisations'],
     queryFn: async () => {
       const res = await fetch(`${API_BASE}/super-admin/organisations`, {
@@ -99,7 +83,7 @@ export default function SuperAdminDashboard() {
       });
       if (!res.ok) {
         if (res.status === 401) {
-          localStorage.removeItem('super-admin-token');
+          forgetSuperAdminToken();
           navigate('/super-admin/login');
           throw new Error('Session expired');
         }
@@ -225,7 +209,7 @@ export default function SuperAdminDashboard() {
   });
 
   const handleLogout = () => {
-    localStorage.removeItem('super-admin-token');
+    forgetSuperAdminToken();
     navigate('/super-admin/login');
   };
 
@@ -248,19 +232,22 @@ export default function SuperAdminDashboard() {
       <div className="min-h-screen bg-gray-900 flex items-center justify-center">
         <div className="text-center">
           <p className="text-red-400 mb-4">Failed to load data</p>
-          <button
-            onClick={() => navigate('/super-admin/login')}
-            className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700"
-          >
-            Back to Login
-          </button>
+          <div className="flex items-center justify-center gap-3">
+            <button onClick={() => refetch()} className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700">
+              Try again
+            </button>
+            <button onClick={handleLogout} className="px-4 py-2 text-gray-300 border border-gray-600 rounded-lg hover:text-white hover:border-gray-400">
+              Sign in again
+            </button>
+          </div>
         </div>
       </div>
     );
   }
 
   const organisations: Organisation[] = data?.organisations || [];
-  const stats = data?.stats || { totalOrganisations: 0, totalProjects: 0, totalCreditsOutstanding: 0 };
+  const stats = data?.stats || { totalOrganisations: 0, totalProjects: 0, totalCreditsOutstanding: 0, signedUpLast7Days: 0, signedUpLast30Days: 0 };
+  const signedInUntil = sessionEnds(superAdminToken());
   const affiliates: AffiliateOrg[] = affiliatesData?.affiliates || [];
   const payoutRequests: PayoutRequest[] = payoutRequestsData?.affiliates || [];
 
@@ -280,19 +267,26 @@ export default function SuperAdminDashboard() {
               <p className="text-sm text-gray-400">EasyReimburse Control Panel</p>
             </div>
           </div>
-          <button
-            onClick={handleLogout}
-            className="flex items-center gap-2 px-4 py-2 text-gray-400 hover:text-white transition-colors"
-          >
-            <LogOut className="w-5 h-5" />
-            Sign Out
-          </button>
+          <div className="flex items-center gap-4">
+            {signedInUntil && (
+              <p className="text-sm text-gray-500 hidden sm:block" title="A login in this browser lasts 30 days, or until you sign out">
+                Signed in until {longDay(signedInUntil)}
+              </p>
+            )}
+            <button
+              onClick={handleLogout}
+              className="flex items-center gap-2 px-4 py-2 text-gray-400 hover:text-white transition-colors"
+            >
+              <LogOut className="w-5 h-5" />
+              Sign Out
+            </button>
+          </div>
         </div>
       </header>
 
       <main className="max-w-7xl mx-auto px-4 py-8">
         {/* Stats */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
           <div className="bg-gray-800 rounded-xl p-6 border border-gray-700">
             <div className="flex items-center gap-4">
               <div className="w-12 h-12 bg-blue-600/20 rounded-xl flex items-center justify-center">
@@ -301,6 +295,18 @@ export default function SuperAdminDashboard() {
               <div>
                 <p className="text-3xl font-bold text-white">{stats.totalOrganisations}</p>
                 <p className="text-gray-400">Organisations</p>
+              </div>
+            </div>
+          </div>
+          <div className="bg-gray-800 rounded-xl p-6 border border-gray-700" data-new-sign-ups>
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 bg-emerald-600/20 rounded-xl flex items-center justify-center">
+                <UserPlus className="w-6 h-6 text-emerald-400" />
+              </div>
+              <div>
+                <p className="text-3xl font-bold text-white">{stats.signedUpLast7Days ?? 0}</p>
+                <p className="text-gray-400">New sign-ups in the last 7 days</p>
+                <p className="text-sm text-gray-500">{stats.signedUpLast30Days ?? 0} in the last 30 days</p>
               </div>
             </div>
           </div>
@@ -382,104 +388,7 @@ export default function SuperAdminDashboard() {
 
         {/* Organisations Tab */}
         {activeTab === 'organisations' && (
-          <div className="bg-gray-800 rounded-xl border border-gray-700 overflow-hidden">
-            <div className="px-6 py-4 border-b border-gray-700">
-              <h2 className="text-lg font-semibold text-white">Organisations</h2>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr className="bg-gray-750 border-b border-gray-700">
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Organisation</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Email</th>
-                    <th className="px-6 py-3 text-center text-xs font-medium text-gray-400 uppercase tracking-wider">Projects</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">How far</th>
-                    <th className="px-6 py-3 text-center text-xs font-medium text-gray-400 uppercase tracking-wider">Credits</th>
-                    <th className="px-6 py-3 text-center text-xs font-medium text-gray-400 uppercase tracking-wider">License</th>
-                    <th className="px-6 py-3 text-center text-xs font-medium text-gray-400 uppercase tracking-wider">Status</th>
-                    <th className="px-6 py-3 text-right text-xs font-medium text-gray-400 uppercase tracking-wider">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-700">
-                  {organisations.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="px-6 py-8 text-center text-gray-400">
-                        No organisations yet
-                      </td>
-                    </tr>
-                  ) : (
-                    organisations.map((org) => (
-                      <tr key={org.id} className="hover:bg-gray-750">
-                        <td className="px-6 py-4">
-                          <p className="text-white font-medium">{org.name}</p>
-                          <p className="text-sm text-gray-400 flex items-center gap-2 flex-wrap">
-                            {new Date(org.createdAt).toLocaleDateString()}
-                            {org.isTestAccount && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-500/20 text-amber-300 whitespace-nowrap">
-                                <FlaskConical className="w-3 h-3" /> Onboarding test account
-                              </span>
-                            )}
-                          </p>
-                        </td>
-                        <td className="px-6 py-4 text-gray-300">{org.email}</td>
-                        <td className="px-6 py-4 text-center text-gray-300">{org._count.projects}</td>
-                        <td className="px-6 py-4">
-                          <ProgressCell progress={org.progress} />
-                        </td>
-                        <td className="px-6 py-4 text-center">
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-sm font-medium bg-yellow-600/20 text-yellow-400">
-                            {org.projectCredits}
-                          </span>
-                        </td>
-                        <td className="px-6 py-4 text-center">
-                          {org.hasAnnualLicense ? (
-                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-sm font-medium bg-purple-600/20 text-purple-400">
-                              Annual
-                            </span>
-                          ) : org.foundingCreditClaimed && !org.foundingCreditUsed ? (
-                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-sm font-medium bg-green-600/20 text-green-400">
-                              Founding
-                            </span>
-                          ) : (
-                            <span className="text-gray-500">—</span>
-                          )}
-                        </td>
-                        <td className="px-6 py-4 text-center">
-                          {org.isActive ? (
-                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-sm font-medium bg-green-600/20 text-green-400">
-                              Active
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-sm font-medium bg-red-600/20 text-red-400">
-                              Inactive
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-6 py-4 text-right">
-                          <div className="flex items-center justify-end gap-2">
-                            <button
-                              onClick={() => openGrantModal(org)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 bg-yellow-600 hover:bg-yellow-700 text-white text-sm font-medium rounded-lg transition-colors"
-                            >
-                              <Plus className="w-4 h-4" />
-                              Grant
-                            </button>
-                            <Link
-                              to={`/super-admin/org/${org.id}`}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition-colors"
-                            >
-                              <ExternalLink className="w-4 h-4" />
-                              Manage
-                            </Link>
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <OrganisationsPanel organisations={organisations} lastSeenSince={data?.lastSeenSince} onGrant={openGrantModal} />
         )}
 
         {/* Affiliates Tab */}

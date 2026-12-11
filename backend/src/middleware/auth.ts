@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { UnauthorizedError, ForbiddenError, NotFoundError, asyncHandler } from './errorHandler.js';
 import prisma from '../utils/prisma.js';
+import { rememberSeen } from '../services/organisation/lastSeen.js';
 import { Participant, Organisation, SuperAdmin } from '@prisma/client';
 
 // JWT token payload types
@@ -75,13 +76,19 @@ export function isSupportSession(req: Request): boolean {
   return payload?.type === 'organisation' && !!payload.support;
 }
 
+/**
+ * How long a super-admin login lasts in the browser it was made in. Long on purpose: the
+ * overview is left open for weeks to follow who signs up. Signing out ends it at once.
+ */
+export const SUPER_ADMIN_SESSION = '30d';
+
 export function generateSuperAdminToken(admin: SuperAdmin): string {
   const payload: SuperAdminTokenPayload = {
     type: 'superadmin',
     adminId: admin.id,
     email: admin.email,
   };
-  return jwt.sign(payload, getJwtSecret(), { expiresIn: '7d' });
+  return jwt.sign(payload, getJwtSecret(), { expiresIn: SUPER_ADMIN_SESSION });
 }
 
 // Verify and decode JWT token
@@ -228,6 +235,8 @@ export const organisationAuth = asyncHandler(async (
 
   req.organisation = organisation;
   req.tokenPayload = payload;
+  // When the organisation itself was last here (support looking along is not the organisation)
+  if (!payload.support) rememberSeen(organisation);
   next();
 });
 

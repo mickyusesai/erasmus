@@ -1,4 +1,5 @@
 import { toUploadableFile } from '../utils/iphonePhotos';
+import { superAdminToken } from '../utils/superAdminSession';
 
 const API_BASE = import.meta.env.VITE_API_URL
   ? `${import.meta.env.VITE_API_URL.replace(/\/$/, '')}/api`
@@ -2513,7 +2514,7 @@ export interface SocialMediaPost {
 // =============================================================================
 
 function getSuperAdminHeaders(): HeadersInit {
-  const token = localStorage.getItem('super-admin-token');
+  const token = superAdminToken();
   return {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),

@@ -10,6 +10,9 @@ import {
 import { REMINDER_SINCE, reminderAge, reminderWords, type ReminderCandidate } from '../services/organisation/onboardingReminder.js';
 import { gettingStarted, type ProjectProgress } from '../services/organisation/onboarding.js';
 import { progressStage } from '../services/organisation/progress.js';
+import { isWorthRemembering } from '../services/organisation/lastSeen.js';
+import { generateSuperAdminToken, verifyToken } from '../middleware/auth.js';
+import jwt from 'jsonwebtoken';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -128,5 +131,25 @@ describe('how far an organisation has come', () => {
     expect(progressStage({ projects: 1, participants: 8, invited: 0, submitted: 0 })).toBe('PARTICIPANTS');
     expect(progressStage({ projects: 1, participants: 8, invited: 8, submitted: 0 })).toBe('INVITED');
     expect(progressStage({ projects: 2, participants: 30, invited: 30, submitted: 4 })).toBe('SUBMISSION');
+  });
+});
+
+describe('when an organisation was last here', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+
+  it('is written the first time, and again once the moment kept is more than ten minutes old', () => {
+    expect(isWorthRemembering(null, now)).toBe(true);
+    expect(isWorthRemembering(new Date(now.getTime() - 60 * 1000), now)).toBe(false);
+    expect(isWorthRemembering(new Date(now.getTime() - 11 * 60 * 1000), now)).toBe(true);
+  });
+});
+
+describe('a super-admin login', () => {
+  it('lasts thirty days', () => {
+    process.env.JWT_SECRET ??= 'test-secret';
+    const token = generateSuperAdminToken({ id: 'admin-1', email: 'admin@example.test' } as never);
+    const { exp, iat } = jwt.decode(token) as { exp: number; iat: number };
+    expect(exp - iat).toBe(30 * 24 * 60 * 60);
+    expect(verifyToken(token)).toMatchObject({ type: 'superadmin', adminId: 'admin-1' });
   });
 });

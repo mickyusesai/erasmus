@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
+import { hasSuperAdminSession, keepSuperAdminToken } from '../../utils/superAdminSession';
 
 const API_BASE = import.meta.env.VITE_API_URL
   ? `${import.meta.env.VITE_API_URL.replace(/\/$/, '')}/api`
@@ -11,6 +12,11 @@ export default function SuperAdminLogin() {
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+
+  // Still signed in in this browser: straight on to the overview
+  useEffect(() => {
+    if (hasSuperAdminSession()) navigate('/super-admin/dashboard', { replace: true });
+  }, [navigate]);
 
   const loginMutation = useMutation({
     mutationFn: async () => {
@@ -26,7 +32,7 @@ export default function SuperAdminLogin() {
       return res.json();
     },
     onSuccess: (data) => {
-      localStorage.setItem('super-admin-token', data.token);
+      keepSuperAdminToken(data.token);
       toast.success('Welcome, Super Admin!');
       navigate('/super-admin/dashboard');
     },
