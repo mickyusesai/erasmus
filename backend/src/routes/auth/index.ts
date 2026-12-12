@@ -12,6 +12,7 @@ import {
 } from '../../middleware/auth.js';
 import { getEmailService } from '../../services/email/index.js';
 import { createNewOrganisation } from '../../services/organisation/signup.js';
+import { cleanSignUpSource } from '../../services/organisation/signUpSource.js';
 import { preparePracticeProject } from '../../services/organisation/practice/practiceProject.js';
 
 const router = Router();
@@ -31,6 +32,9 @@ const registerSchema = z.object({
   oid: z.string().optional(), // Organisation ID - optional identifier
   // The first name of whoever signs up: the welcome email and the dashboard greet them by it
   firstName: z.string().trim().max(60, 'That first name is too long').optional(),
+  // Where they came from, as the browser noted it. Cleaned before it is kept, and never a
+  // reason to refuse a sign-up
+  source: z.unknown().optional(),
 });
 
 /**
@@ -45,7 +49,7 @@ router.post('/register', asyncHandler(async (req: Request, res: Response) => {
     throw new ValidationError(result.error.errors[0].message);
   }
 
-  const { name, email, password, oid, firstName } = result.data;
+  const { name, email, password, oid, firstName, source } = result.data;
 
   // Check if email already exists
   const existingOrg = await prisma.organisation.findUnique({
@@ -61,7 +65,7 @@ router.post('/register', asyncHandler(async (req: Request, res: Response) => {
 
   // Everything a new organisation starts with, in one transaction
   const organisation = await prisma.$transaction((tx) =>
-    createNewOrganisation(tx, { name, email, passwordHash, oid, contactFirstName: firstName })
+    createNewOrganisation(tx, { name, email, passwordHash, oid, contactFirstName: firstName, signUpSource: cleanSignUpSource(source) })
   );
 
   // Generate token

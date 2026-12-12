@@ -1,5 +1,6 @@
 import { toUploadableFile } from '../utils/iphonePhotos';
 import { superAdminToken } from '../utils/superAdminSession';
+import type { SignUpSource } from '../utils/signUpSource';
 
 const API_BASE = import.meta.env.VITE_API_URL
   ? `${import.meta.env.VITE_API_URL.replace(/\/$/, '')}/api`
@@ -670,7 +671,7 @@ function getOrgAuthHeaders(): HeadersInit {
 
 export const organisationApi = {
   // Auth
-  register: async (data: { name: string; email: string; password: string; oid?: string; firstName?: string }) => {
+  register: async (data: { name: string; email: string; password: string; oid?: string; firstName?: string; source?: SignUpSource | null }) => {
     const res = await fetch(`${API_BASE}/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

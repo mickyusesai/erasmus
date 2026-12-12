@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ExternalLink, FlaskConical, Plus, Search } from 'lucide-react';
+import { Copy, Download, ExternalLink, FileSpreadsheet, FlaskConical, Plus, Search, X } from 'lucide-react';
 import { ProgressCell, type OrganisationProgress } from './ProgressCell';
 import { dayAndTime, daysSince, howLongAgo, shortDay } from '../../utils/sinceWhen';
+import { sourceInWords, type SignUpSource } from '../../utils/signUpSource';
+import { organisationsCsv } from '../../utils/organisationsCsv';
 
 export interface Organisation {
   id: string;
@@ -27,6 +29,8 @@ export interface Organisation {
   };
   /** How far the organisation has come since signing up */
   progress?: OrganisationProgress;
+  /** Where it came from, as noted at sign-up; empty for sign-ups from before `signUpSourceSince` */
+  signUpSource?: SignUpSource | null;
   /** The affiliate this organisation is a customer of */
   cameVia?: { affiliateName: string; affiliateCode: string | null; since: string; addedByHand: boolean } | null;
 }
@@ -60,7 +64,16 @@ function isShown(org: Organisation, show: Show): boolean {
 
 function matches(org: Organisation, words: string): boolean {
   if (!words) return true;
-  const text = [org.name, org.email, org.contactFirstName, org.cameVia?.affiliateCode, org.cameVia?.affiliateName, org.progress?.latestProject?.name]
+  const text = [
+    org.name,
+    org.email,
+    org.contactFirstName,
+    org.cameVia?.affiliateCode,
+    org.cameVia?.affiliateName,
+    org.progress?.latestProject?.name,
+    sourceInWords(org.signUpSource),
+    org.signUpSource?.referrer,
+  ]
     .filter(Boolean)
     .join(' ')
     .toLowerCase();
@@ -89,15 +102,92 @@ function LastActive({ org, lastSeenSince }: { org: Organisation; lastSeenSince?:
   return <p className="text-gray-500">Not since signing up</p>;
 }
 
+/** Where a sign-up came from, or that this was not kept yet when it signed up */
+function Source({ org, since }: { org: Organisation; since?: string }) {
+  if (org.isTestAccount) return null;
+  const source = org.signUpSource;
+  if (!source) {
+    const keptFrom = since ? new Date(`${since}T00:00:00Z`) : null;
+    const before = keptFrom && new Date(org.createdAt) < keptFrom;
+    return (
+      <p className="text-xs text-gray-500" title={before ? `Where a sign-up came from is kept since ${shortDay(keptFrom)}` : 'The browser kept no note of where this visitor came from'}>
+        Source: {before ? 'not recorded' : 'not known'}
+      </p>
+    );
+  }
+  return (
+    <p className="text-xs text-emerald-300/90" title={[source.referrer && `Linked from ${source.referrer}`, source.landingPage && `First page here: ${source.landingPage}`, source.firstSeenAt && `First visit ${dayAndTime(source.firstSeenAt)}`].filter(Boolean).join('\n')}>
+      Source: {sourceInWords(source)}
+    </p>
+  );
+}
+
+/** The rows as a CSV file: to read here, to copy or to download */
+function CsvModal({ organisations, onClose }: { organisations: Organisation[]; onClose: () => void }) {
+  const csv = useMemo(() => organisationsCsv(organisations), [organisations]);
+  const [copied, setCopied] = useState(false);
+
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `easyreimburse-organisations-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(csv);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Organisations as CSV">
+      <div className="bg-gray-800 border border-gray-700 rounded-xl w-full max-w-5xl max-h-[90vh] flex flex-col">
+        <div className="px-6 py-4 border-b border-gray-700 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-lg font-semibold text-white">Organisations as CSV</h3>
+            <p className="text-sm text-gray-400">
+              {organisations.length} {organisations.length === 1 ? 'row' : 'rows'}, the ones shown in the table. Moments are in UTC.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button onClick={copy} className="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-200 border border-gray-600 rounded-lg hover:border-gray-400">
+              <Copy className="w-4 h-4" />
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+            <button onClick={download} className="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700">
+              <Download className="w-4 h-4" />
+              Download
+            </button>
+            <button onClick={onClose} aria-label="Close" className="p-2 text-gray-400 hover:text-white">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+        <pre data-organisations-csv className="m-0 p-4 overflow-auto text-xs leading-relaxed text-gray-300 select-all whitespace-pre">
+          {csv}
+        </pre>
+      </div>
+    </div>
+  );
+}
+
 interface Props {
   organisations: Organisation[];
   /** The day from which "last active" is kept (YYYY-MM-DD) */
   lastSeenSince?: string;
+  /** The day from which the source of a sign-up is kept (YYYY-MM-DD) */
+  signUpSourceSince?: string;
   onGrant: (organisation: Organisation) => void;
 }
 
 /** Every organisation, newest first: who signed up when, how far they came, when they were last here */
-export function OrganisationsPanel({ organisations, lastSeenSince, onGrant }: Props) {
+export function OrganisationsPanel({ organisations, lastSeenSince, signUpSourceSince, onGrant }: Props) {
+  const [showCsv, setShowCsv] = useState(false);
   const [search, setSearch] = useState('');
   const [show, setShow] = useState<Show>('all');
 
@@ -122,7 +212,7 @@ export function OrganisationsPanel({ organisations, lastSeenSince, onGrant }: Pr
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Name, email or project"
+              placeholder="Name, email, project or source"
               aria-label="Search organisations"
               className="pl-9 pr-3 py-2 w-64 max-w-full bg-gray-900 border border-gray-700 rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
             />
@@ -139,8 +229,18 @@ export function OrganisationsPanel({ organisations, lastSeenSince, onGrant }: Pr
               </option>
             ))}
           </select>
+          <button
+            onClick={() => setShowCsv(true)}
+            disabled={shown.length === 0}
+            title="The rows shown, as a CSV file to read, copy or download"
+            className="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-200 border border-gray-700 rounded-lg hover:border-gray-500 disabled:opacity-40"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            CSV
+          </button>
         </div>
       </div>
+      {showCsv && <CsvModal organisations={shown} onClose={() => setShowCsv(false)} />}
       <div className="overflow-x-auto">
         <table className="w-full">
           <thead>
@@ -192,6 +292,7 @@ export function OrganisationsPanel({ organisations, lastSeenSince, onGrant }: Pr
                     </p>
                     <p className="text-sm text-gray-400 whitespace-nowrap">Signed up {dayAndTime(org.createdAt)}</p>
                     <p className="text-xs text-gray-500">{howLongAgo(org.createdAt)}</p>
+                    <Source org={org} since={signUpSourceSince} />
                   </td>
                   <td className="px-4 first:pl-6 last:pr-6 py-4">
                     {org.contactFirstName && <p className="text-gray-200">{org.contactFirstName}</p>}

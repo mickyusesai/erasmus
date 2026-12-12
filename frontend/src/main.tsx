@@ -5,6 +5,10 @@ import { BrowserRouter } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import App from './App';
 import './styles/index.css';
+import { noteArrival } from './utils/signUpSource';
+
+// Where this visitor came from (a tagged link, the page that linked here), for when they sign up
+noteArrival();
 
 const queryClient = new QueryClient({
   defaultOptions: {

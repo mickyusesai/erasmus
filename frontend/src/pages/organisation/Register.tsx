@@ -7,6 +7,7 @@ import { UserPlus } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Card, CardContent } from '../../components/ui/Card';
+import { forgetSignUpSource, rememberedSignUpSource } from '../../utils/signUpSource';
 
 export default function OrgRegister() {
   const navigate = useNavigate();
@@ -21,10 +22,12 @@ export default function OrgRegister() {
   const afterRegisterPath = plan ? `/org/billing?plan=${plan}` : '/org/dashboard';
 
   const registerMutation = useMutation({
-    mutationFn: () => organisationApi.register({ name, email, password, firstName: firstName.trim() || undefined }),
+    mutationFn: () => organisationApi.register({ name, email, password, firstName: firstName.trim() || undefined, source: rememberedSignUpSource() }),
     onSuccess: (data) => {
       localStorage.setItem('org-token', data.token);
       localStorage.setItem('org-id', data.organisation.id);
+      // Handed over with the sign-up: no reason to keep it in the browser any longer
+      forgetSignUpSource();
       toast.success('Registration successful! Welcome to EasyReimburse.');
       navigate(afterRegisterPath);
     },

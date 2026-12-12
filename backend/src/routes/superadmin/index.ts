@@ -13,6 +13,7 @@ import { AI_JOB_LABELS, estimateCostUsd, type AiJob } from '../../services/ai/us
 import { linkCustomersByHand, listAffiliateCustomers, MAX_CUSTOMERS_PER_REQUEST, unlinkCustomerAddedByHand } from '../../services/affiliate/customers.js';
 import { progressOfOrganisations, progressStage } from '../../services/organisation/progress.js';
 import { LAST_SEEN_SINCE } from '../../services/organisation/lastSeen.js';
+import { cleanSignUpSource, SIGN_UP_SOURCE_SINCE } from '../../services/organisation/signUpSource.js';
 
 const router = Router();
 
@@ -151,6 +152,7 @@ router.get('/organisations', asyncHandler(async (req: Request, res: Response) =>
       const { customerLink, ...own } = withoutSecrets(org);
       return {
         ...own,
+        signUpSource: cleanSignUpSource(own.signUpSource),
         progress: { ...reached, stage: progressStage(reached) },
         cameVia: customerLink && {
           affiliateName: customerLink.affiliate.name,
@@ -169,6 +171,8 @@ router.get('/organisations', asyncHandler(async (req: Request, res: Response) =>
     },
     // "Last active" has only been kept since this day: no moment means not back since
     lastSeenSince: LAST_SEEN_SINCE,
+    // Where a sign-up came from is kept since this day
+    signUpSourceSince: SIGN_UP_SOURCE_SINCE,
   });
 }));
 

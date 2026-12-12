@@ -53,6 +53,10 @@ model Organisation {
   // Written at most once every ten minutes; a support session does not count. Empty for an
   // organisation that has not been back since this was first kept (LAST_SEEN_SINCE).
   lastSeenAt              DateTime?
+  // Where the organisation came from, as its browser told at sign-up: the tagged link
+  // (utm_source ...), the page that linked to us, the first page seen here
+  // (services/organisation/signUpSource.ts). Empty for sign-ups from before this was kept.
+  signUpSource            Json?
 
   // Accountant / invoicing details (optional; shown on audit PDFs and on Stripe invoices)
   legalName               String?   // Official registered name, if different from display name

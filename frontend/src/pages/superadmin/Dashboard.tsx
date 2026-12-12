@@ -388,7 +388,7 @@ export default function SuperAdminDashboard() {
 
         {/* Organisations Tab */}
         {activeTab === 'organisations' && (
-          <OrganisationsPanel organisations={organisations} lastSeenSince={data?.lastSeenSince} onGrant={openGrantModal} />
+          <OrganisationsPanel organisations={organisations} lastSeenSince={data?.lastSeenSince} signUpSourceSince={data?.signUpSourceSince} onGrant={openGrantModal} />
         )}
 
         {/* Affiliates Tab */}

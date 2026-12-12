@@ -11,6 +11,7 @@ import { REMINDER_SINCE, reminderAge, reminderWords, type ReminderCandidate } fr
 import { gettingStarted, type ProjectProgress } from '../services/organisation/onboarding.js';
 import { progressStage } from '../services/organisation/progress.js';
 import { isWorthRemembering } from '../services/organisation/lastSeen.js';
+import { cleanSignUpSource } from '../services/organisation/signUpSource.js';
 import { generateSuperAdminToken, verifyToken } from '../middleware/auth.js';
 import jwt from 'jsonwebtoken';
 
@@ -151,5 +152,48 @@ describe('a super-admin login', () => {
     const { exp, iat } = jwt.decode(token) as { exp: number; iat: number };
     expect(exp - iat).toBe(30 * 24 * 60 * 60);
     expect(verifyToken(token)).toMatchObject({ type: 'superadmin', adminId: 'admin-1' });
+  });
+});
+
+describe('where a sign-up came from', () => {
+  const now = new Date('2026-12-12T12:00:00Z');
+
+  it('keeps the tagged link, the linking page and the first page seen', () => {
+    expect(
+      cleanSignUpSource(
+        {
+          utmSource: ' Outreach ',
+          utmMedium: 'Email',
+          utmCampaign: 'IKAB-2026',
+          referrer: 'https://easyreimburse.ai/how-it-works?x=1#top',
+          landingPage: '/org/register?utm_source=outreach',
+          firstSeenAt: '2026-12-10T09:30:00.000Z',
+        },
+        now
+      )
+    ).toEqual({
+      utmSource: 'outreach',
+      utmMedium: 'email',
+      utmCampaign: 'IKAB-2026',
+      referrer: 'https://easyreimburse.ai/how-it-works',
+      landingPage: '/org/register',
+      firstSeenAt: '2026-12-10T09:30:00.000Z',
+    });
+  });
+
+  it('never keeps the query string of the first page, which may hold a magic link', () => {
+    expect(cleanSignUpSource({ landingPage: '/reimbursement?token=secret-link' }, now)).toEqual({ landingPage: '/reimbursement' });
+  });
+
+  it('leaves out what cannot be read, and is nothing when nothing is left', () => {
+    expect(cleanSignUpSource({ utmSource: 42, referrer: 'javascript:alert(1)', landingPage: '//evil.example', firstSeenAt: 'soon', other: 'x' }, now)).toBeNull();
+    expect(cleanSignUpSource({ firstSeenAt: '2027-06-01T00:00:00Z', utmSource: 'a\u0000b' }, now)).toEqual({ utmSource: 'a b' });
+    expect(cleanSignUpSource('outreach', now)).toBeNull();
+    expect(cleanSignUpSource(null, now)).toBeNull();
+    expect(cleanSignUpSource(['outreach'], now)).toBeNull();
+  });
+
+  it('cuts off what is too long', () => {
+    expect(cleanSignUpSource({ utmCampaign: 'x'.repeat(500) }, now)?.utmCampaign).toHaveLength(200);
   });
 });
