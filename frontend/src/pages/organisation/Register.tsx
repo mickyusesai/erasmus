@@ -26,7 +26,7 @@ export default function OrgRegister() {
     onSuccess: (data) => {
       localStorage.setItem('org-token', data.token);
       localStorage.setItem('org-id', data.organisation.id);
-      // Handed over with the sign-up: no reason to keep it in the browser any longer
+      // Handed over with the sign-up
       forgetSignUpSource();
       toast.success('Registration successful! Welcome to EasyReimburse.');
       navigate(afterRegisterPath);

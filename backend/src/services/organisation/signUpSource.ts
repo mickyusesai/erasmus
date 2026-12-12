@@ -1,7 +1,7 @@
 /**
  * Where a new organisation came from: the tagged link it arrived on (utm_source and friends),
  * the page that linked to us, and the first page it saw here. The browser notes this on
- * arrival and hands it over at sign-up (frontend/src/utils/signUpSource.ts).
+ * arrival (in memory, for that visit only) and hands it over at sign-up (frontend/src/utils/signUpSource.ts).
  *
  * It is whatever the browser says, so it is cleaned here before it is kept, and sign-up
  * never fails over it: what cannot be read is left out.

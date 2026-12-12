@@ -9,8 +9,10 @@
  *   the page that linked to it (`website_referrer`), so "website" is not all we know.
  * - Never the query string of a page: it may hold a participant's magic link.
  *
- * Remembered in this browser only (people often look first and sign up days later), and
- * forgotten once the sign-up is done. Nothing is sent anywhere before that.
+ * Kept in memory for this visit only: nothing is written to the browser's storage, so the
+ * promise in the privacy statement (only what is strictly needed is stored) holds. The tags
+ * travel in the links themselves, from the email to the website to here. Someone who looks
+ * today and signs up next week by typing the address has no source.
  */
 export interface SignUpSource {
   utmSource?: string;
@@ -25,7 +27,7 @@ export interface SignUpSource {
   firstSeenAt?: string;
 }
 
-const KEY = 'sign-up-source';
+const LEFT_BEHIND = 'sign-up-source';
 const TAGS = { utm_source: 'utmSource', utm_medium: 'utmMedium', utm_campaign: 'utmCampaign', utm_content: 'utmContent', utm_term: 'utmTerm' } as const;
 /** The public website: a visitor sent on from there came "via the website" */
 const WEBSITE = 'easyreimburse.ai';
@@ -72,39 +74,38 @@ export function afterArrival(before: SignUpSource | null, arrival: Arrival): Sig
   return source;
 }
 
+/** What was noted when this visit began */
+let noted: SignUpSource | null = null;
+
 export function rememberedSignUpSource(): SignUpSource | null {
-  try {
-    const kept = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    return kept && typeof kept === 'object' && !Array.isArray(kept) ? (kept as SignUpSource) : null;
-  } catch {
-    return null;
-  }
+  return noted;
 }
 
-/** Call once when the app starts. Never in the way: a browser that keeps nothing is fine */
+/** Call once when the app starts. Never in the way of the app itself */
 export function noteArrival(): void {
+  try {
+    // An earlier version kept this in the browser's storage: remove what it left
+    localStorage.removeItem(LEFT_BEHIND);
+  } catch {
+    // No storage, nothing left behind
+  }
   try {
     // The control panel is ours, not a visitor's
     if (window.location.pathname.startsWith('/super-admin')) return;
-    const source = afterArrival(rememberedSignUpSource(), {
+    noted = afterArrival(noted, {
       path: window.location.pathname,
       search: window.location.search,
       host: window.location.host,
       referrer: document.referrer,
       now: new Date(),
     });
-    localStorage.setItem(KEY, JSON.stringify(source));
   } catch {
-    // Private window or storage switched off: the sign-up simply has no source
+    // The sign-up simply has no source
   }
 }
 
 export function forgetSignUpSource(): void {
-  try {
-    localStorage.removeItem(KEY);
-  } catch {
-    // Nothing kept, nothing to forget
-  }
+  noted = null;
 }
 
 /** The channel in one word or name, for a list: "outreach", "website", "google.com", "direct" */
@@ -121,7 +122,6 @@ export function sourceChannel(source: SignUpSource | null | undefined): string {
       // Falls through to what else is known
     }
   }
-  if (source.landingPage?.startsWith('/reimbursement')) return 'was a participant';
   return 'direct';
 }
 
@@ -131,8 +131,10 @@ export function sourceInWords(source: SignUpSource | null | undefined): string {
   const channel = sourceChannel(source);
   const more = [source.utmCampaign && `campaign ${source.utmCampaign}`, source.utmContent, source.utmMedium].filter(Boolean);
   // What the channel itself does not say: the site before the website, and the website
-  for (const page of [source.websiteReferrer, source.referrer]) {
-    const via = page ? sourceChannel({ referrer: page }) : 'direct';
+  // (only the website passes on where its visitor came from)
+  const hostOf = (page?: string) => (page ? sourceChannel({ referrer: page }) : 'direct');
+  const vias = [hostOf(source.websiteReferrer), source.websiteReferrer ? 'website' : hostOf(source.referrer)];
+  for (const via of vias) {
     if (via !== 'direct' && via !== channel && !more.includes(`via ${via}`)) more.push(`via ${via}`);
   }
   return more.length > 0 ? `${channel} (${more.join(', ')})` : channel;

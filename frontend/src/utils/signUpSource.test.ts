@@ -47,6 +47,9 @@ describe('a visitor sent on by the website', () => {
     expect(afterArrival(first, arrival({ search: '?website_referrer=https%3A%2F%2Fother.example%2F' })).websiteReferrer).toBe('https://www.facebook.com/groups/erasmus');
     expect(sourceChannel(first)).toBe('facebook.com');
     expect(sourceInWords(first)).toBe('facebook.com (via website)');
+    // The website opens the app in a new tab without saying where from: still "via website"
+    expect(sourceInWords({ websiteReferrer: 'https://www.facebook.com/groups/erasmus' })).toBe('facebook.com (via website)');
+    expect(sourceInWords({ utmSource: 'outreach', websiteReferrer: 'https://mail.example/inbox' })).toBe('outreach (via mail.example, via website)');
   });
 });
 
@@ -55,7 +58,6 @@ describe('the channel of a sign-up', () => {
     expect(sourceChannel({ utmSource: 'outreach', referrer: 'https://easyreimburse.ai/' })).toBe('outreach');
     expect(sourceChannel({ referrer: 'https://easyreimburse.ai/how-it-works' })).toBe('website');
     expect(sourceChannel({ referrer: 'https://www.google.com/' })).toBe('google.com');
-    expect(sourceChannel({ landingPage: '/reimbursement' })).toBe('was a participant');
     expect(sourceChannel({ landingPage: '/org/register' })).toBe('direct');
     expect(sourceChannel(null)).toBe('');
   });
