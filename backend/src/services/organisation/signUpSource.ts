@@ -14,6 +14,8 @@ export interface SignUpSource {
   utmTerm?: string;
   /** The page that linked to us, without its query string */
   referrer?: string;
+  /** The page that linked to the public website, as the website passed it on */
+  websiteReferrer?: string;
   /** The first page seen here: the path only, never its query string (it may hold a magic link) */
   landingPage?: string;
   /** When the browser first arrived */
@@ -74,6 +76,8 @@ export function cleanSignUpSource(input: unknown, now: Date = new Date()): SignU
   }
   const referrer = pageWithoutQuery(given.referrer);
   if (referrer) source.referrer = referrer;
+  const websiteReferrer = pageWithoutQuery(given.websiteReferrer);
+  if (websiteReferrer) source.websiteReferrer = websiteReferrer;
   const landingPage = pathOnly(given.landingPage);
   if (landingPage) source.landingPage = landingPage;
   const firstSeenAt = moment(given.firstSeenAt, now);

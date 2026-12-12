@@ -40,6 +40,16 @@ describe('noting where a visitor came from', () => {
   });
 });
 
+describe('a visitor sent on by the website', () => {
+  it('keeps the page that linked to the website, once', () => {
+    const first = afterArrival(null, arrival({ search: '?website_referrer=https%3A%2F%2Fwww.facebook.com%2Fgroups%2Ferasmus', referrer: 'https://easyreimburse.ai/' }));
+    expect(first).toMatchObject({ referrer: 'https://easyreimburse.ai/', websiteReferrer: 'https://www.facebook.com/groups/erasmus' });
+    expect(afterArrival(first, arrival({ search: '?website_referrer=https%3A%2F%2Fother.example%2F' })).websiteReferrer).toBe('https://www.facebook.com/groups/erasmus');
+    expect(sourceChannel(first)).toBe('facebook.com');
+    expect(sourceInWords(first)).toBe('facebook.com (via website)');
+  });
+});
+
 describe('the channel of a sign-up', () => {
   it('is the tag, else the linking site, else direct', () => {
     expect(sourceChannel({ utmSource: 'outreach', referrer: 'https://easyreimburse.ai/' })).toBe('outreach');

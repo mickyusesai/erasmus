@@ -73,6 +73,7 @@ function matches(org: Organisation, words: string): boolean {
     org.progress?.latestProject?.name,
     sourceInWords(org.signUpSource),
     org.signUpSource?.referrer,
+    org.signUpSource?.websiteReferrer,
   ]
     .filter(Boolean)
     .join(' ')
@@ -116,7 +117,7 @@ function Source({ org, since }: { org: Organisation; since?: string }) {
     );
   }
   return (
-    <p className="text-xs text-emerald-300/90" title={[source.referrer && `Linked from ${source.referrer}`, source.landingPage && `First page here: ${source.landingPage}`, source.firstSeenAt && `First visit ${dayAndTime(source.firstSeenAt)}`].filter(Boolean).join('\n')}>
+    <p className="text-xs text-emerald-300/90" title={[source.websiteReferrer && `Came to the website from ${source.websiteReferrer}`, source.referrer && `Linked from ${source.referrer}`, source.landingPage && `First page here: ${source.landingPage}`, source.firstSeenAt && `First visit ${dayAndTime(source.firstSeenAt)}`].filter(Boolean).join('\n')}>
       Source: {sourceInWords(source)}
     </p>
   );

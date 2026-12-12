@@ -31,6 +31,7 @@ const COLUMNS: [string, (org: Organisation) => Cell][] = [
   ['utm_content', (o) => o.signUpSource?.utmContent],
   ['utm_term', (o) => o.signUpSource?.utmTerm],
   ['referrer', (o) => o.signUpSource?.referrer],
+  ['website_referrer', (o) => o.signUpSource?.websiteReferrer],
   ['landing_page', (o) => o.signUpSource?.landingPage],
   ['first_visit_at', (o) => o.signUpSource?.firstSeenAt],
   ['affiliate', (o) => o.cameVia?.affiliateName],

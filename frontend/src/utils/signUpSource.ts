@@ -5,6 +5,8 @@
  * - A tagged link (`?utm_source=outreach&utm_campaign=...`) is remembered; a later tagged
  *   link replaces an earlier one.
  * - The page that linked here and the first page seen here are noted once, on the first visit.
+ * - Most visitors come through the public website, which passes on its own tagged link and
+ *   the page that linked to it (`website_referrer`), so "website" is not all we know.
  * - Never the query string of a page: it may hold a participant's magic link.
  *
  * Remembered in this browser only (people often look first and sign up days later), and
@@ -17,6 +19,8 @@ export interface SignUpSource {
   utmContent?: string;
   utmTerm?: string;
   referrer?: string;
+  /** The page that linked to the public website, which the website passes on (`website_referrer`) */
+  websiteReferrer?: string;
   landingPage?: string;
   firstSeenAt?: string;
 }
@@ -54,6 +58,10 @@ export function afterArrival(before: SignUpSource | null, arrival: Arrival): Sig
   }
 
   const params = new URLSearchParams(arrival.search);
+  // Where the website's visitor came from, noted once (the server checks that it is a page)
+  const websiteReferrer = params.get('website_referrer')?.trim().slice(0, 200);
+  if (websiteReferrer && !source.websiteReferrer) source.websiteReferrer = websiteReferrer;
+
   if (params.get('utm_source')?.trim()) {
     for (const [param, key] of Object.entries(TAGS) as [keyof typeof TAGS, (typeof TAGS)[keyof typeof TAGS]][]) {
       const value = params.get(param)?.trim().slice(0, 200);
@@ -103,9 +111,11 @@ export function forgetSignUpSource(): void {
 export function sourceChannel(source: SignUpSource | null | undefined): string {
   if (!source) return '';
   if (source.utmSource) return source.utmSource;
-  if (source.referrer) {
+  // The site that sent them to the website says more than "website" does
+  for (const page of [source.websiteReferrer, source.referrer]) {
+    if (!page) continue;
     try {
-      const host = new URL(source.referrer).host.replace(/^www\./, '');
+      const host = new URL(page).host.replace(/^www\./, '');
       return host === WEBSITE ? 'website' : host;
     } catch {
       // Falls through to what else is known
@@ -120,9 +130,10 @@ export function sourceInWords(source: SignUpSource | null | undefined): string {
   if (!source) return '';
   const channel = sourceChannel(source);
   const more = [source.utmCampaign && `campaign ${source.utmCampaign}`, source.utmContent, source.utmMedium].filter(Boolean);
-  if (source.utmSource && source.referrer) {
-    const via = sourceChannel({ referrer: source.referrer });
-    if (via !== 'direct') more.push(`via ${via}`);
+  // What the channel itself does not say: the site before the website, and the website
+  for (const page of [source.websiteReferrer, source.referrer]) {
+    const via = page ? sourceChannel({ referrer: page }) : 'direct';
+    if (via !== 'direct' && via !== channel && !more.includes(`via ${via}`)) more.push(`via ${via}`);
   }
   return more.length > 0 ? `${channel} (${more.join(', ')})` : channel;
 }

@@ -193,6 +193,11 @@ describe('where a sign-up came from', () => {
     expect(cleanSignUpSource(['outreach'], now)).toBeNull();
   });
 
+  it('keeps the page that linked to the website only when it is a page', () => {
+    expect(cleanSignUpSource({ websiteReferrer: 'https://www.facebook.com/groups/erasmus?ref=share' }, now)).toEqual({ websiteReferrer: 'https://www.facebook.com/groups/erasmus' });
+    expect(cleanSignUpSource({ websiteReferrer: 'javascript:alert(1)' }, now)).toBeNull();
+  });
+
   it('cuts off what is too long', () => {
     expect(cleanSignUpSource({ utmCampaign: 'x'.repeat(500) }, now)?.utmCampaign).toHaveLength(200);
   });
