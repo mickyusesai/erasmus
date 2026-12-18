@@ -30,6 +30,7 @@ import { sanitizePdfBuffer } from '../../utils/pdfSanitize.js';
 import { getEffectiveLimit } from '../../utils/effectiveLimit.js';
 import { suggestTravelDays } from '../../utils/travelDays.js';
 import { currencyOfNewTravelItem } from '../../utils/travelItemAmount.js';
+import { noteResubmission } from '../../services/organisation/reopening.js';
 import disseminationRoutes from './dissemination.js';
 
 // Initialize the consolidation service
@@ -781,6 +782,17 @@ router.delete('/documents/:id', participantAuth, ensureOwnParticipant, asyncHand
 
   res.json({ success: true });
 }));
+
+/**
+ * The participant handed the reimbursement in: a line in the history, and, when the organiser
+ * had given it back, what is different from then is kept as it is now.
+ */
+async function noteSubmission(participantId: string): Promise<void> {
+  await prisma.changeLogEntry
+    .create({ data: { participantId, userType: 'PARTICIPANT', fieldName: 'status', previousValue: 'DRAFT', newValue: 'PARTICIPANT_COMPLETE' } })
+    .catch((err) => console.error('[Submit] Could not log the submission:', err));
+  await noteResubmission(participantId);
+}
 
 const createTravelItemSchema = z.object({
   modeOfTransport: z.nativeEnum(TransportMode),
@@ -1794,6 +1806,7 @@ router.post('/mark-complete', participantAuth, asyncHandler(async (req: Request,
       where: { id: participant.id },
       data: { status: ParticipantStatus.PARTICIPANT_COMPLETE },
     });
+    await noteSubmission(participant.id);
 
     // Upsert a zero-amount reimbursement summary
     await prisma.reimbursementSummary.upsert({
@@ -1923,6 +1936,7 @@ router.post('/mark-complete', participantAuth, asyncHandler(async (req: Request,
     where: { id: participant.id },
     data: { status: ParticipantStatus.PARTICIPANT_COMPLETE, aiReviewStatus: AiReviewStatus.PENDING },
   });
+  await noteSubmission(participant.id);
 
   // Update summary
   await prisma.reimbursementSummary.update({

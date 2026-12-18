@@ -1,5 +1,6 @@
 import { ConsoleEmailService } from './consoleEmail.js';
 import { getEmailService } from './index.js';
+import { keepSentEmail } from './sentLog.js';
 import type { EmailOptions, EmailResult, EmailService } from './types.js';
 
 /** An email as it would have been sent, to show instead of sending it */
@@ -27,7 +28,10 @@ export class PreviewEmailService extends ConsoleEmailService {
       text: options.text,
       html: options.html ?? null,
     });
-    return { success: true, messageId: 'preview-only' };
+    const result = { success: true, messageId: 'preview-only' };
+    // Kept in the participant's history as "shown, not sent"
+    await keepSentEmail(options, result);
+    return result;
   }
 }
 

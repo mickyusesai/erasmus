@@ -13,12 +13,15 @@ import { getEmailService } from '../../services/email/index.js';
 import { mailerFor, PreviewEmailService } from '../../services/email/previewEmail.js';
 import { projectEmailContext } from '../../services/email/context.js';
 import { getStorageService } from '../../services/storage/index.js';
-import { generateAuditPdf } from '../../services/pdf/index.js';
+import { generateAuditPdf, isApprovedStatus } from '../../services/pdf/index.js';
 import { sortTravelItemsByJourney } from '../../utils/sortTravelItems.js';
 import { getEffectiveLimit } from '../../utils/effectiveLimit.js';
 import { summarizeTravelDays } from '../../utils/travelDays.js';
 import { GREEN_TRAVEL_EXTRA_MODES } from '../../utils/greenTravelExtra.js';
 import { buildGreenTravelSuggestion } from '../../services/greenTravel/suggestion.js';
+import { markAsPaid, whyNotPayable, type NotMarkedPaidReason } from '../../services/organisation/payment.js';
+import { keepPictureForReopening, lastReopening } from '../../services/organisation/reopening.js';
+import { historyWith } from '../../services/organisation/history.js';
 import { findSharedDocuments } from '../../services/checks/sharedDocuments.js';
 import { findSameFile, fileHash } from '../../services/checks/sameFile.js';
 import { findOtherProjectOverlaps } from '../../services/checks/otherProjects.js';
@@ -1533,6 +1536,10 @@ router.get('/participants/:id', asyncHandler(async (req: Request, res: Response)
       countryMaxReimbursement: effectiveLimit.countryMax,
       countryGreenTravel: effectiveLimit.countryGreen,
       greenTravelSuggestion,
+      // What was written to the participant, what they answered and the steps in between
+      history: await historyWith(participant),
+      // The last time the file was given back, and what is different since
+      reopened: await lastReopening(participant),
       // Email replies from the participant (via the inbox), with the AI summary
       messages: participant.messages.map((m) => ({
         ...m,
@@ -1903,8 +1910,9 @@ router.post('/participants/:id/receipts/reread', asyncHandler(async (req: Reques
 
 /**
  * GET /api/organisation/participants/:id/audit-pdf
- * Generate and download the National Agency Audit PDF for a single approved participant.
- * Only available once the participant's file has been approved (ADMIN_APPROVED or PAID).
+ * Generate and download the National Agency Audit PDF for a single participant.
+ * Before the file is approved it is a review copy: the same content, marked on every page
+ * as not approved, so the organiser can look at it closely before deciding.
  */
 router.get('/participants/:id/audit-pdf', asyncHandler(async (req: Request, res: Response) => {
   const org = req.organisation!;
@@ -1918,15 +1926,12 @@ router.get('/participants/:id/audit-pdf', asyncHandler(async (req: Request, res:
   if (!participant) throw new NotFoundError('Participant not found');
   if (participant.project.organisationId !== org.id) throw new ForbiddenError('Access denied');
 
-  if (participant.status !== 'ADMIN_APPROVED' && participant.status !== 'PAID') {
-    throw new ForbiddenError('Audit PDF can only be generated for approved participants');
-  }
-
   const pdfBuffer = await generateAuditPdf(participantId);
 
   const safeName = `${participant.firstName}_${participant.lastName}`.replace(/[^a-zA-Z0-9_]/g, '_');
+  const prefix = isApprovedStatus(participant.status) ? 'Audit' : 'Review_not_approved';
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="Audit_${safeName}.pdf"`);
+  res.setHeader('Content-Disposition', `attachment; filename="${prefix}_${safeName}.pdf"`);
   res.setHeader('Content-Length', pdfBuffer.length);
   res.send(pdfBuffer);
 }));
@@ -2383,7 +2388,8 @@ router.get('/projects/:id/invitation-preview', ensureOwnProject, asyncHandler(as
     project.name,
     // The real link only for a real participant; the example has nowhere to lead
     participant ? `${frontendUrl}/reimbursement?token=${participant.magicLinkToken}` : `${frontendUrl}/reimbursement`,
-    await projectEmailContext(project, participant?.id)
+    // Only a look at the invitation: nothing goes out, so nothing is kept in the participant's history
+    { ...(await projectEmailContext(project, participant?.id)), participantId: undefined }
   );
   res.json({ emailPreview: writer.written[0], example: !participant });
 }));
@@ -2821,39 +2827,58 @@ router.post('/participants/:id/mark-paid', asyncHandler(async (req: Request, res
     throw new ForbiddenError('Access denied');
   }
 
-  await prisma.$transaction([
-    prisma.participant.update({
-      where: { id: participantId },
-      data: { status: 'PAID' },
-    }),
-    prisma.reimbursementSummary.update({
-      where: { participantId },
-      data: { paid: true },
-    }),
-    prisma.changeLogEntry.create({
-      data: {
-        participantId,
-        userType: 'ADMIN',
-        fieldName: 'status',
-        previousValue: participant.status,
-        newValue: 'PAID',
-      },
-    }),
-  ]);
-
-  // Send payment notification email (fire and forget)
-  const paidAmount = participant.reimbursementSummary?.amountToReimburse ?? 0;
   const mail = mailerFor(participant.project);
-  const notified = mail.service.sendPaymentNotification(
-    participant.email,
-    participant.firstName,
-    participant.project.name,
-    paidAmount,
-    await projectEmailContext(participant.project, participant.id)
-  ).catch((err) => console.error('[Email] Failed to send payment notification:', err));
-  if (mail.previewOnly) await notified;
+  const { sent } = await markAsPaid(participant, mail);
+  // In the practice project the email is shown instead of sent, so it has to be written first
+  if (mail.previewOnly) await sent;
 
   res.json({ success: true, emailPreview: mail.preview() });
+}));
+
+/**
+ * POST /api/organisation/participants/mark-paid-bulk
+ * Mark several approved participants as paid at once (the whole project, or a selection).
+ * Only approved reimbursements are marked: one that is not approved yet, or already paid,
+ * is left as it is and comes back with the reason. Each participant gets the same email as
+ * with the single button.
+ */
+router.post('/participants/mark-paid-bulk', asyncHandler(async (req: Request, res: Response) => {
+  const org = req.organisation!;
+  const parsed = z.object({ participantIds: z.array(z.string().uuid()).min(1).max(500) }).safeParse(req.body);
+  if (!parsed.success) throw new ValidationError('participantIds must be a list of participants');
+  const participantIds = [...new Set(parsed.data.participantIds)];
+
+  const participants = await prisma.participant.findMany({
+    where: { id: { in: participantIds }, project: { organisationId: org.id } },
+    include: { project: true, reimbursementSummary: true },
+  });
+  const byId = new Map(participants.map((p) => [p.id, p]));
+  // The practice project's emails are shown, not sent: one mailer collects them all
+  const previews = mailerFor({ isPracticeProject: true });
+
+  const results: { id: string; success: boolean; reason?: NotMarkedPaidReason; amountEur?: number }[] = [];
+  const emails: Promise<unknown>[] = [];
+  for (const id of participantIds) {
+    const participant = byId.get(id);
+    const reason = whyNotPayable(participant?.status);
+    if (!participant || reason) {
+      results.push({ id, success: false, reason: reason ?? 'NOT_FOUND' });
+      continue;
+    }
+    const { amountEur, sent } = await markAsPaid(participant, participant.project.isPracticeProject ? previews : mailerFor(participant.project));
+    emails.push(sent);
+    results.push({ id, success: true, amountEur });
+  }
+  if (previews.previewOnly && results.some((r) => r.success)) await Promise.all(emails);
+
+  const marked = results.filter((r) => r.success);
+  res.json({
+    results,
+    markedPaid: marked.length,
+    totalEur: Math.round(marked.reduce((sum, r) => sum + (r.amountEur ?? 0), 0) * 100) / 100,
+    emailPreview: previews.preview(),
+    emailPreviewCount: previews.previewCount(),
+  });
 }));
 
 /**
@@ -3368,6 +3393,9 @@ router.post('/participants/:id/reopen', asyncHandler(async (req: Request, res: R
   if (participant.status !== 'PARTICIPANT_COMPLETE' && participant.status !== 'ADMIN_APPROVED') {
     throw new ValidationError(`Cannot reopen a reimbursement with status "${participant.status}". Only PARTICIPANT_COMPLETE or ADMIN_APPROVED can be reopened.`);
   }
+
+  // The file as it is now, to show later what the participant changed (before anything is cleared)
+  await keepPictureForReopening(participantId, participant.status, message.trim(), changeLogActor(req));
 
   // Perform optional cleanup
   if (clearAiReview) {

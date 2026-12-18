@@ -17,6 +17,10 @@ export interface EmailOptions {
   fromName?: string;
   /** Where replies should go (e.g. the organisation's email) */
   replyTo?: string;
+  /** An email to a participant: who it is for, what it is about and the organiser's own words in it. Kept in their history (sentLog.ts) */
+  participantId?: string;
+  kind?: string;
+  message?: string | null;
 }
 
 export interface EmailResult {

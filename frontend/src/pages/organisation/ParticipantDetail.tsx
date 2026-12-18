@@ -59,6 +59,7 @@ import { tripHasNoPrice, tripPriceTypedIn } from '../../utils/tripPrice';
 import { AddReceipts } from '../../components/organisation/AddReceipts';
 import { PracticeBanner } from '../../components/organisation/PracticeBanner';
 import { PracticeGuidePanel, useMarkPracticeStep, usePractice } from '../../components/organisation/PracticeGuidePanel';
+import { ChangedSinceReopenCard, HistoryCard } from '../../components/organisation/ParticipantHistory';
 import { showEmailInstead } from '../../components/organisation/EmailPreview';
 import { acceptWithIphonePhotos } from '../../utils/iphonePhotos';
 import { reportUploadRun, uploadForParticipantInTurn } from '../../utils/uploadInTurn';
@@ -594,6 +595,8 @@ export default function OrgParticipantDetail() {
 
   const participant = data.participant;
   const summary = participant.reimbursementSummary;
+  // From approval on, the PDF of the whole file is the audit file; before that it is a review copy
+  const fileApproved = participant.status === 'ADMIN_APPROVED' || participant.status === 'PAID';
   const findings = reviewData?.findings || [];
   const allChecked = findings.length > 0 && findings.every((f: ReviewFinding) => f.checked);
   const checkedCount = findings.filter((f: ReviewFinding) => f.checked).length;
@@ -787,6 +790,16 @@ export default function OrgParticipantDetail() {
           {/* ── The same person's trips in another project clash with these ── */}
           {participant.otherProjects && participant.otherProjects.length > 0 && (
             <OtherProjectsWarning firstName={participant.firstName} overlaps={participant.otherProjects} />
+          )}
+
+          {/* ── What changed after the file was given back to the participant ── */}
+          {participant.reopened && (
+            <ChangedSinceReopenCard
+              reopened={participant.reopened}
+              firstName={participant.firstName}
+              status={participant.status}
+              onGoToTrip={scrollToTravelItem}
+            />
           )}
 
           {/* ── Individual limit (overrides the country default) ── */}
@@ -1154,7 +1167,9 @@ export default function OrgParticipantDetail() {
                         Reopen Reimbursement
                       </Button>
                     )}
-                    {(participant.status === 'ADMIN_APPROVED' || participant.status === 'PAID') && (
+                    {/* The whole file as one PDF. Before approval it is a review copy, marked as not approved */}
+                    {(fileApproved || participant.documents.length > 0 || participant.travelItems.length > 0) && (
+                      <>
                       <Button
                         variant="secondary"
                         className="w-full"
@@ -1165,9 +1180,10 @@ export default function OrgParticipantDetail() {
                           try {
                             await organisationApi.downloadAuditPdf(
                               participant.id,
-                              `${participant.firstName} ${participant.lastName}`
+                              `${participant.firstName} ${participant.lastName}`,
+                              fileApproved
                             );
-                            if (isPractice) markPracticeStep('AUDIT');
+                            if (isPractice && fileApproved) markPracticeStep('AUDIT');
                           } catch (err: unknown) {
                             toast.error(err instanceof Error ? err.message : 'Failed to generate audit PDF');
                           } finally {
@@ -1176,12 +1192,21 @@ export default function OrgParticipantDetail() {
                         }}
                       >
                         <FileText className="w-4 h-4 mr-2" />
-                        Download Audit PDF
+                        {fileApproved ? 'Download Audit PDF' : 'Download for review (PDF)'}
                       </Button>
+                      {!fileApproved && (
+                        <p className="text-xs text-gray-500 -mt-1" data-review-pdf-hint>
+                          Everything in one PDF, to look at closely before you decide. Every page says it is not approved yet; the audit PDF comes after approval.
+                        </p>
+                      )}
+                      </>
                     )}
                   </div>
                 </CardContent>
               </Card>
+
+              {/* What was written to the participant, what they answered, and the steps in between */}
+              <HistoryCard history={participant.history ?? []} firstName={participant.firstName} />
 
               {/* Participant Note */}
               {participant.participantNote && (

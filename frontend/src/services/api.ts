@@ -1061,7 +1061,8 @@ export const organisationApi = {
     return handleResponse<{ success: boolean; deletedCount: number }>(res);
   },
 
-  downloadAuditPdf: async (participantId: string, participantName: string) => {
+  /** Before approval the file is a review copy, marked as not approved on every page */
+  downloadAuditPdf: async (participantId: string, participantName: string, approved = true) => {
     const res = await fetch(`${API_BASE}/organisation/participants/${participantId}/audit-pdf`, {
       headers: getOrgAuthHeaders(),
     });
@@ -1073,7 +1074,7 @@ export const organisationApi = {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Audit_${participantName.replace(/\s+/g, '_')}.pdf`;
+    a.download = `${approved ? 'Audit' : 'Review_not_approved'}_${participantName.replace(/\s+/g, '_')}.pdf`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -1129,6 +1130,22 @@ export const organisationApi = {
       headers: getOrgAuthHeaders(),
     });
     return handleResponse<{ success: boolean } & EmailShown>(res);
+  },
+
+  /** Several approved reimbursements at once; one that is not approved (or already paid) comes back with the reason */
+  markPaidBulk: async (participantIds: string[]) => {
+    const res = await fetch(`${API_BASE}/organisation/participants/mark-paid-bulk`, {
+      method: 'POST',
+      headers: getOrgAuthHeaders(),
+      body: JSON.stringify({ participantIds }),
+    });
+    return handleResponse<
+      {
+        results: { id: string; success: boolean; reason?: 'NOT_FOUND' | 'NOT_APPROVED' | 'ALREADY_PAID'; amountEur?: number }[];
+        markedPaid: number;
+        totalEur: number;
+      } & EmailShown
+    >(res);
   },
 
   markAiCheckOk: async (id: string) => {
@@ -1891,6 +1908,10 @@ export interface OrgParticipantDetail extends OrgParticipant {
   noReimbursementSetBy?: 'PARTICIPANT' | 'ORGANISATION' | null;
   /** Email replies from the participant (via the inbox), newest first */
   messages?: OrgParticipantMessage[];
+  /** What was written to the participant, what they answered and the steps in between, newest first */
+  history?: HistoryEntry[];
+  /** The last time the file was given back, and what is different since (null: never reopened) */
+  reopened?: ReopenedView | null;
   project: {
     id: string;
     name: string;
@@ -2184,6 +2205,39 @@ export interface CreateTravelItemData {
   // Reimbursement decision
   excludedFromReimbursement?: boolean;
   exclusionReason?: 'HOSTING_ORG_PAID' | 'OTHER' | 'ORGANISATION' | 'GREEN_TRAVEL_EXTRA' | null;
+}
+
+/** One line in the history with a participant (backend: services/organisation/history.ts) */
+export interface HistoryEntry {
+  id: string;
+  at: string;
+  type: 'EMAIL' | 'REPLY' | 'STEP';
+  kind: string;
+  who: 'YOU' | 'PARTICIPANT' | 'EASYREIMBURSE';
+  title: string;
+  /** The organiser's own words, or the gist of the participant's reply */
+  message: string | null;
+  /** The email that went with it; status SENT | FAILED | SHOWN | NOT_SENT | RECEIVED */
+  email: { subject: string; text: string; to: string; status: string } | null;
+}
+
+/** One thing that changed in a file after it was given back (backend: utils/fileChanges.ts) */
+export interface FileChange {
+  kind: 'TRIP_ADDED' | 'TRIP_REMOVED' | 'TRIP_CHANGED' | 'FILE_ADDED' | 'FILE_REMOVED' | 'FILE_CHANGED' | 'BANK_CHANGED' | 'AMOUNT_CHANGED' | 'OTHER';
+  title: string;
+  details: string[];
+  tripId?: string;
+  documentId?: string;
+}
+
+export interface ReopenedView {
+  id: string | null;
+  reopenedAt: string;
+  message: string | null;
+  resubmittedAt: string | null;
+  /** false: reopened before the file was kept as it was; only what was logged since is known */
+  exact: boolean;
+  changes: FileChange[];
 }
 
 export interface Declaration {

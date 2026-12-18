@@ -18,6 +18,8 @@ export interface ProjectEmailContext {
   deadline?: Date | null;
   contactEmail?: string | null;
   contactPhone?: string | null;
+  /** The participant the email is for: it is then kept in their history */
+  participantId?: string;
 }
 
 interface ProjectLike {
@@ -71,5 +73,6 @@ export async function projectEmailContext(project: ProjectLike, participantId?: 
     deadline: project.documentDeadline ?? null,
     contactEmail: project.contactEmail ?? null,
     contactPhone: project.contactPhone ?? null,
+    participantId,
   };
 }

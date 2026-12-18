@@ -4,11 +4,8 @@ import { EmailService, EmailOptions, EmailResult, ProjectEmailContext } from './
 import * as templates from './templates.js';
 import { canNeverReceiveMail } from './reservedAddresses.js';
 import { SUPPORT_EMAIL, SUPPORT_SENDER_NAME } from './support.js';
-/** Sender display name + Reply-To derived from the project's organisation */
-function senderFor(ctx?: ProjectEmailContext): Pick<EmailOptions, 'fromName' | 'replyTo'> {
-  if (!ctx) return {};
-  return { fromName: `${ctx.organisationName} via EasyReimburse`, replyTo: ctx.replyTo };
-}
+import { senderFor } from './sender.js';
+import { keepSentEmail } from './sentLog.js';
 
 /**
  * Postmark email service for production
@@ -24,6 +21,12 @@ export class PostmarkEmailService implements EmailService {
   }
 
   async send(options: EmailOptions): Promise<EmailResult> {
+    const result = await this.deliver(options);
+    await keepSentEmail(options, result);
+    return result;
+  }
+
+  private async deliver(options: EmailOptions): Promise<EmailResult> {
     // An example address (the made-up participants of the practice project) can never receive
     // mail: sending would only bounce
     if (canNeverReceiveMail(options.to)) {
@@ -65,7 +68,7 @@ export class PostmarkEmailService implements EmailService {
       subject: templates.magicLinkSubject(projectName),
       text: templates.magicLinkText(participantName, projectName, magicLink, ctx),
       html: templates.magicLinkHtml(participantName, projectName, magicLink, ctx),
-      ...senderFor(ctx),
+      ...senderFor(ctx, 'INVITATION'),
     });
   }
 
@@ -111,7 +114,7 @@ export class PostmarkEmailService implements EmailService {
       subject: templates.submissionConfirmationSubject(projectName),
       text: templates.submissionConfirmationText(participantName, projectName, ctx),
       html: templates.submissionConfirmationHtml(participantName, projectName, ctx),
-      ...senderFor(ctx),
+      ...senderFor(ctx, 'SUBMITTED'),
     });
   }
 
@@ -121,7 +124,7 @@ export class PostmarkEmailService implements EmailService {
       subject: templates.reminderSubject(projectName),
       text: templates.reminderText(participantName, projectName, magicLink, organisationName, ctx),
       html: templates.reminderHtml(participantName, projectName, magicLink, organisationName, ctx),
-      ...senderFor(ctx),
+      ...senderFor(ctx, 'REMINDER'),
     });
   }
 
@@ -131,7 +134,7 @@ export class PostmarkEmailService implements EmailService {
       subject: templates.approvalSubject(projectName),
       text: templates.approvalText(participantName, projectName, amountEur, ctx),
       html: templates.approvalHtml(participantName, projectName, amountEur, ctx),
-      ...senderFor(ctx),
+      ...senderFor(ctx, 'APPROVED'),
     });
   }
 
@@ -141,7 +144,7 @@ export class PostmarkEmailService implements EmailService {
       subject: templates.paymentSubject(projectName),
       text: templates.paymentText(participantName, projectName, amountEur, ctx),
       html: templates.paymentHtml(participantName, projectName, amountEur, ctx),
-      ...senderFor(ctx),
+      ...senderFor(ctx, 'PAID'),
     });
   }
 
@@ -151,7 +154,7 @@ export class PostmarkEmailService implements EmailService {
       subject: templates.reopenSubject(projectName),
       text: templates.reopenText(participantName, projectName, message, ctx),
       html: templates.reopenHtml(participantName, projectName, message, ctx),
-      ...senderFor(ctx),
+      ...senderFor(ctx, 'REOPENED', message),
     });
   }
 
@@ -167,7 +170,7 @@ export class PostmarkEmailService implements EmailService {
       subject: templates.bankDetailsChangedSubject(projectName),
       text: templates.bankDetailsChangedText(participantName, projectName, details, ctx),
       html: templates.bankDetailsChangedHtml(participantName, projectName, details, ctx),
-      ...senderFor(ctx),
+      ...senderFor(ctx, 'BANK_DETAILS_CHANGED'),
     });
   }
 
@@ -177,7 +180,7 @@ export class PostmarkEmailService implements EmailService {
       subject: templates.analysisCompleteSubject(projectName),
       text: templates.analysisCompleteText(participantName, projectName, magicLink, ctx),
       html: templates.analysisCompleteHtml(participantName, projectName, magicLink, ctx),
-      ...senderFor(ctx),
+      ...senderFor(ctx, 'TRIPS_READY'),
     });
   }
 
@@ -187,7 +190,7 @@ export class PostmarkEmailService implements EmailService {
       subject: templates.projectEndedSubject(projectName),
       text: templates.projectEndedText(participantName, projectName, magicLink, ctx),
       html: templates.projectEndedHtml(participantName, projectName, magicLink, ctx),
-      ...senderFor(ctx),
+      ...senderFor(ctx, 'PROJECT_ENDED'),
     });
   }
 
@@ -204,7 +207,7 @@ export class PostmarkEmailService implements EmailService {
       subject: templates.greenTravelExtraSubject(projectName, amounts),
       text: templates.greenTravelExtraText(participantName, projectName, amounts, magicLink, ctx),
       html: templates.greenTravelExtraHtml(participantName, projectName, amounts, magicLink, ctx),
-      ...senderFor(ctx),
+      ...senderFor(ctx, 'GREEN_TRAVEL_EXTRA', amounts.note),
     });
   }
 

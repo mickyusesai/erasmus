@@ -27,12 +27,14 @@ import {
   Sparkles,
   ExternalLink,
   ClipboardList,
+  Euro,
 } from 'lucide-react';
 import { CountryLimitRow } from '../../components/organisation/CountryLimitRow';
 import { SetAmountsModal, type CountryWithoutAmount } from '../../components/organisation/SetAmountsModal';
 import { PracticeBanner } from '../../components/organisation/PracticeBanner';
 import { PracticeGuidePanel, useMarkPracticeStep, usePractice } from '../../components/organisation/PracticeGuidePanel';
 import { showEmailInstead } from '../../components/organisation/EmailPreview';
+import { MarkPaidModal } from '../../components/organisation/MarkPaidModal';
 import { PlannedInvitations } from '../../components/organisation/PlannedInvitations';
 import { PasteParticipants } from '../../components/organisation/PasteParticipants';
 import { Card, CardContent, CardHeader } from '../../components/ui/Card';
@@ -599,6 +601,30 @@ function OverviewTab({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<string | null>(null);
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
 
+  // Mark several approved reimbursements as paid at once: everyone approved, or a selection.
+  // `asked` is how many were picked; those not approved yet (or paid already) are left out.
+  const [toMarkPaid, setToMarkPaid] = useState<{ ids: string[]; asked: number } | null>(null);
+  const approvedParticipants = participants.filter((p) => p.status === 'ADMIN_APPROVED');
+  const markPaidMutation = useMutation({
+    mutationFn: (ids: string[]) => organisationApi.markPaidBulk(ids),
+    onSuccess: (result) => {
+      const notMarked = result.results.length - result.markedPaid;
+      if (showEmailInstead(result)) {
+        // practice project: the email is shown instead of sent
+      } else if (notMarked > 0) {
+        toast.error(`${result.markedPaid} marked as paid, ${notMarked} could not be marked. Check their status in the list.`, { duration: 8000 });
+      } else {
+        toast.success(`${result.markedPaid} participant${result.markedPaid !== 1 ? 's' : ''} marked as paid`);
+      }
+      queryClient.invalidateQueries({ queryKey: ['org-participants'] });
+      queryClient.invalidateQueries({ queryKey: ['org-project'] });
+      queryClient.invalidateQueries({ queryKey: ['org-dashboard'] });
+      setSelectedIds([]);
+      setToMarkPaid(null);
+    },
+    onError: (error: Error) => toast.error(error.message || 'Could not mark them as paid'),
+  });
+
   // Trips are built by the AI once the project has ended, unless the organiser opens it earlier
   const projectEnded = !!project.endDate && new Date() >= new Date(project.endDate);
   const aiOpen = projectEnded || !!project.aiAnalysisUnlocked;
@@ -725,6 +751,16 @@ function OverviewTab({
           <CardContent className="p-4">
             <p className="text-sm text-gray-500">Approved</p>
             <p className="text-2xl font-bold text-purple-600">{stats.approved}</p>
+            {stats.approved > 0 && (
+              <button
+                type="button"
+                data-mark-all-paid
+                onClick={() => setToMarkPaid({ ids: approvedParticipants.map((p) => p.id), asked: approvedParticipants.length })}
+                className="mt-1 text-xs font-medium text-primary-600 hover:text-primary-700 underline underline-offset-2"
+              >
+                Mark {stats.approved === 1 ? 'as paid' : `all ${stats.approved} as paid`}
+              </button>
+            )}
           </CardContent>
         </Card>
         <Card>
@@ -920,8 +956,19 @@ function OverviewTab({
           const selectedParticipants = participants.filter((p) => selectedIds.includes(p.id));
           const needsMagicLink = selectedParticipants.filter((p) => !p.lastMagicLinkSentAt);
           const needsReminder = selectedParticipants.filter((p) => p.lastMagicLinkSentAt && p.status === 'DRAFT');
+          const canBePaid = selectedParticipants.filter((p) => p.status === 'ADMIN_APPROVED');
           return (
             <>
+              {canBePaid.length > 0 && (
+                <Button
+                  data-mark-selected-paid
+                  onClick={() => setToMarkPaid({ ids: canBePaid.map((p) => p.id), asked: selectedParticipants.length })}
+                  loading={markPaidMutation.isPending}
+                >
+                  <Euro className="w-4 h-4 mr-2" />
+                  Mark as Paid ({canBePaid.length})
+                </Button>
+              )}
               {needsMagicLink.length > 0 && (
                 <Button
                   variant="secondary"
@@ -1263,6 +1310,19 @@ function OverviewTab({
           </div>
         </div>
       </Modal>
+
+      {/* Mark several as paid: asks once, with names and the total */}
+      {toMarkPaid && (
+        <MarkPaidModal
+          people={participants
+            .filter((p) => toMarkPaid.ids.includes(p.id))
+            .map((p) => ({ id: p.id, name: `${p.firstName} ${p.lastName}`, amountEur: p.reimbursementSummary?.amountToReimburse || 0 }))}
+          leftOut={toMarkPaid.asked - toMarkPaid.ids.length}
+          loading={markPaidMutation.isPending}
+          onConfirm={() => markPaidMutation.mutate(toMarkPaid.ids)}
+          onClose={() => setToMarkPaid(null)}
+        />
+      )}
 
       {/* Bulk Delete Confirmation Modal */}
       <Modal

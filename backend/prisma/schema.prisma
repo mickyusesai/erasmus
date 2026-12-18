@@ -325,6 +325,8 @@ model Participant {
   aiReviewFindings          AiReviewFinding[]
   greenTravelDeclaration    GreenTravelDeclaration?
   messages                  ParticipantMessage[]
+  sentEmails                ParticipantEmail[]
+  reopenings                Reopening[]
 }
 
 enum ParticipantStatus {
@@ -806,6 +808,40 @@ model ParticipantMessage {
   externalId    String?     @unique // Postmark's MessageID, so a resent webhook isn't stored twice
 
   @@index([participantId, receivedAt])
+}
+
+// Every email sent to a participant, kept so the organiser can read back what was written
+// and when (services/email/sentLog.ts)
+model ParticipantEmail {
+  id            String      @id @default(uuid())
+  participantId String
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  kind          String      // INVITATION | REMINDER | SUBMITTED | APPROVED | PAID | REOPENED | BANK_DETAILS_CHANGED | TRIPS_READY | PROJECT_ENDED | GREEN_TRAVEL_EXTRA | OTHER
+  toEmail       String
+  subject       String
+  text          String      // The email as plain text
+  message       String?     // The organiser's own words in it (the reopen message, the note with a green travel extra)
+  status        String      // SENT | FAILED | SHOWN (practice project: shown instead of sent) | NOT_SENT (an example address)
+  sentAt        DateTime    @default(now())
+
+  @@index([participantId, sentAt])
+}
+
+// A file given back to the participant: the message, the file as it was at that moment, and
+// what was different when it came back (services/organisation/reopening.ts)
+model Reopening {
+  id            String      @id @default(uuid())
+  participantId String
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  reopenedAt    DateTime    @default(now())
+  reopenedBy    UserType    @default(ORGANISATION)
+  statusBefore  String      // PARTICIPANT_COMPLETE | ADMIN_APPROVED
+  message       String
+  before        Json        // The file as it was: trips, files, bank details, totals (utils/fileChanges.ts)
+  resubmittedAt DateTime?
+  changes       Json?       // What was different when the participant submitted again, kept as it was then
+
+  @@index([participantId, reopenedAt])
 }
 
 // Read-only support keys, created in super-admin, valid for 24 hours
