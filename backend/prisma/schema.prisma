@@ -530,7 +530,7 @@ model TravelItem {
 
   // Exclusion from reimbursement
   excludedFromReimbursement Boolean           @default(false)  // User marked this item to be excluded from reimbursement (e.g., personal trip)
-  exclusionReason           String?                            // Why it was excluded: HOSTING_ORG_PAID | OTHER | ORGANISATION (organisation's decision) (null = unspecified)
+  exclusionReason           String?                            // Why it was excluded: HOSTING_ORG_PAID | OTHER | ORGANISATION (organisation's decision) | GREEN_TRAVEL_EXTRA (a meal or hotel receipt of a green traveller, set by rule: utils/receiptTrips.ts) (null = unspecified)
 
   createdAt             DateTime              @default(now())
   updatedAt             DateTime              @updatedAt
@@ -582,6 +582,7 @@ enum UserType {
   ADMIN
   ORGANISATION
   SUPPORT // EasyReimburse support acting in an organisation's dashboard
+  SYSTEM // EasyReimburse itself, by a rule (e.g. a meal receipt left out of the travel costs)
 }
 
 // AI Review Finding - generated once when participant submits, checkable by org

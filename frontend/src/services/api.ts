@@ -400,7 +400,8 @@ export const participantApi = {
     return handleResponse<TravelItem>(res);
   },
 
-  createTravelItem: async (token: string, data: CreateTravelItemData & { documentId?: string }) => {
+  // No euros from the browser: the server converts an amount in another currency itself
+  createTravelItem: async (token: string, data: Omit<CreateTravelItemData, 'amountEur'> & { documentId?: string }) => {
     const res = await fetch(`${API_BASE}/participant/travel-items?token=${token}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2147,7 +2148,7 @@ export interface TravelItem {
   // Exclusion from reimbursement
   excludedFromReimbursement?: boolean;
   /** ORGANISATION = the organisation decided not to reimburse this trip */
-  exclusionReason?: 'HOSTING_ORG_PAID' | 'OTHER' | 'ORGANISATION' | null;
+  exclusionReason?: 'HOSTING_ORG_PAID' | 'OTHER' | 'ORGANISATION' | 'GREEN_TRAVEL_EXTRA' | null;
   // Currency and company info
   originalCurrencyFromAi?: string | null;
   exchangeRateOverride?: number | null;
@@ -2182,7 +2183,7 @@ export interface CreateTravelItemData {
   luggageAmountEur?: number | null;
   // Reimbursement decision
   excludedFromReimbursement?: boolean;
-  exclusionReason?: 'HOSTING_ORG_PAID' | 'OTHER' | 'ORGANISATION' | null;
+  exclusionReason?: 'HOSTING_ORG_PAID' | 'OTHER' | 'ORGANISATION' | 'GREEN_TRAVEL_EXTRA' | null;
 }
 
 export interface Declaration {
@@ -2205,7 +2206,7 @@ export interface CreateDeclarationData {
 export interface ChangeLogEntry {
   id: string;
   participantId: string;
-  userType: 'PARTICIPANT' | 'ADMIN' | 'ORGANISATION' | 'SUPPORT';
+  userType: 'PARTICIPANT' | 'ADMIN' | 'ORGANISATION' | 'SUPPORT' | 'SYSTEM';
   fieldName: string;
   previousValue?: string;
   newValue?: string;

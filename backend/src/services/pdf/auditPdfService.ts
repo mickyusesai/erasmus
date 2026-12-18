@@ -387,7 +387,9 @@ async function buildStructuredPdf(participantId: string): Promise<StructuredPdf>
             ? 'Yes (paid by the hosting organisation)'
             : item.exclusionReason === 'ORGANISATION'
               ? 'Yes (decided by the organisation)'
-              : 'Yes',
+              : item.exclusionReason === 'GREEN_TRAVEL_EXTRA'
+                ? 'Yes (a meal or hotel receipt: counted with the green travel extra)'
+                : 'Yes',
         ]);
 
       drawKvRows(doc, kvRows);

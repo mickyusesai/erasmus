@@ -38,7 +38,9 @@ export interface ExtraTravelDates {
   /**
    * Nights away from home outside the project (the date of the evening): every
    * extra day before the start, and every extra day after the end except the
-   * last one (that evening the participant is home).
+   * last one (that evening the participant is home). The evening of the last
+   * project day counts too when the participant set off that day and was still
+   * travelling the day after: that night was spent on the road, not at the project.
    */
   nights: string[];
   /** Project days with a trip (e.g. the first and last day), when food for the journey counts too */
@@ -70,6 +72,8 @@ export function extraTravelDates(
     days.push(isoDay(d));
     nights.push(isoDay(d));
   }
+  // Left on the last project day and still on the way the next day: a night on the road
+  if (last > end && dates.includes(end)) nights.push(isoDay(end));
   for (let d = Math.max(end + DAY_MS, first); d <= last; d += DAY_MS) {
     days.push(isoDay(d));
     if (d < last) nights.push(isoDay(d));

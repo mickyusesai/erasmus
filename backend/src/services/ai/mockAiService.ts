@@ -8,6 +8,7 @@ import {
   TransportMode,
 } from './types.js';
 import prisma from '../../utils/prisma.js';
+import { keepReceiptsOutOfTravelCosts } from '../greenTravel/receiptTrips.js';
 import { getEffectiveLimit } from '../../utils/effectiveLimit.js';
 import { computePayable } from '../../utils/reimbursementMath.js';
 import { flightHasProof, flightDeclarationsAccepted } from '../../utils/flightProof.js';
@@ -297,6 +298,9 @@ export class MockAiService implements TravelDocumentAiService {
   }
 
   async recalculateParticipantSummary(participantId: string): Promise<void> {
+    // A meal or hotel receipt added as a trip counts with the green travel extra, not twice
+    await keepReceiptsOutOfTravelCosts(participantId);
+
     const participant = await prisma.participant.findUnique({
       where: { id: participantId },
       include: {

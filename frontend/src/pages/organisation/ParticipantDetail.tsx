@@ -1860,7 +1860,9 @@ function TravelItemCard({
                   ? 'Excluded · hosting org paid'
                   : item.exclusionReason === 'ORGANISATION'
                     ? 'Not reimbursed · your decision'
-                    : 'Excluded by participant'}
+                    : item.exclusionReason === 'GREEN_TRAVEL_EXTRA'
+                      ? 'Meal or hotel receipt · counts with the green travel extra'
+                      : 'Excluded by participant'}
               </span>
             )}
           </div>
@@ -1950,6 +1952,8 @@ function TravelItemCard({
               <Pencil className="w-3 h-3" />
               {isEditing ? 'Cancel' : 'Edit'}
             </button>
+            {/* A meal or hotel receipt is paid through the green travel extra: nothing to switch here */}
+            {!(item.excludedFromReimbursement && item.exclusionReason === 'GREEN_TRAVEL_EXTRA') && (
             <button
               onClick={() => onToggleExcluded(item.id, !item.excludedFromReimbursement)}
               disabled={isMutating}
@@ -1966,6 +1970,7 @@ function TravelItemCard({
               {item.excludedFromReimbursement ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
               {item.excludedFromReimbursement ? 'Reimburse again' : "Don't reimburse"}
             </button>
+            )}
             <button
               onClick={() => onDelete(item.id)}
               disabled={isMutating}

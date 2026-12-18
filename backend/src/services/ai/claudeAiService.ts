@@ -8,6 +8,7 @@ import {
   TransportMode,
 } from './types.js';
 import prisma from '../../utils/prisma.js';
+import { keepReceiptsOutOfTravelCosts } from '../greenTravel/receiptTrips.js';
 import { getEffectiveLimit } from '../../utils/effectiveLimit.js';
 import { normalizeCountryName, sameCountry } from '../../utils/countryName.js';
 import { isReceiptDocument } from '../../utils/documentKinds.js';
@@ -242,6 +243,9 @@ export class ClaudeAiService implements TravelDocumentAiService {
   }
 
   async recalculateParticipantSummary(participantId: string): Promise<void> {
+    // A meal or hotel receipt added as a trip counts with the green travel extra, not twice
+    await keepReceiptsOutOfTravelCosts(participantId);
+
     const participant = await prisma.participant.findUnique({
       where: { id: participantId },
       include: {
@@ -517,7 +521,9 @@ ${data.travelItems.map((item, i) => {
           ? 'Participant excluded this from reimbursement: the hosting organisation paid for it'
           : item.exclusionReason === 'ORGANISATION'
             ? 'The ORGANISATION decided not to reimburse this trip — it is not claimed, so do not flag its price or documents'
-            : 'Participant excluded this from reimbursement'
+            : item.exclusionReason === 'GREEN_TRAVEL_EXTRA'
+              ? 'This is a meal or hotel receipt, not a trip: it counts with the green travel extra and is NOT claimed as a travel cost — do not flag its price, route or documents'
+              : 'Participant excluded this from reimbursement'
       );
     }
     if (item.amountIncludedInRoundTrip) flags.push('Price already counted in outbound round-trip leg');

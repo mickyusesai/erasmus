@@ -292,6 +292,18 @@ async function zeroNoReimbursementAmounts() {
 }
 zeroNoReimbursementAmounts();
 
+// Amounts in another currency that went in as euros, and meal or hotel receipts of green
+// travellers that also counted as a travel cost: put right once (services/corrections).
+// Hotel invoices dated by the payment day are read again a little later, off the start-up path.
+import('./services/corrections/receiptsAndCurrency.js')
+  .then(async ({ correctAmountsAndReceipts, rereadHotelInvoicesDatedByPayment }) => {
+    await correctAmountsAndReceipts();
+    setTimeout(() => {
+      rereadHotelInvoicesDatedByPayment().catch((err) => console.error('[Startup] Could not read the hotel invoices again:', err));
+    }, 60_000).unref();
+  })
+  .catch((err) => console.error('[Startup] Could not run the corrections:', err));
+
 // Graceful shutdown
 async function shutdown() {
   console.log('Shutting down gracefully...');

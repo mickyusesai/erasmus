@@ -2850,7 +2850,9 @@ function TravelItemCard({
                   ? 'Hosting org paid'
                   : item.exclusionReason === 'ORGANISATION'
                     ? 'Not reimbursed by your organisation'
-                    : 'Excluded'}
+                    : item.exclusionReason === 'GREEN_TRAVEL_EXTRA'
+                      ? 'Counts with food and accommodation'
+                      : 'Excluded'}
               </span>
             )}
             {item.isRoundTrip && (
@@ -3378,6 +3380,13 @@ function TravelItemCard({
             Your organisation decided not to reimburse this trip. Please contact them if you think this is wrong.
           </p>
         </div>
+      ) : item.excludedFromReimbursement && item.exclusionReason === 'GREEN_TRAVEL_EXTRA' ? (
+        <div className="mt-4 pt-4 border-t border-gray-200">
+          <p className="flex items-start gap-2 text-sm text-gray-600 p-3 bg-gray-50 rounded-xl" data-receipt-trip-note>
+            <EyeOff className="w-4 h-4 flex-shrink-0 mt-0.5" />
+            This is a meal or hotel receipt. It counts with your food and accommodation receipts, so it is not added to your travel costs as well. You don't need to do anything.
+          </p>
+        </div>
       ) : (
       <div className="mt-4 pt-4 border-t border-gray-200">
         <button
@@ -3539,8 +3548,10 @@ function AddTravelModal({
       // Prepare travel item data
       const travelItemData = {
         ...formData,
-        amountEur: formData.modeOfTransport === 'CAR' ? carAmount : formData.amountOriginal,
+        // The server works out the euros (an amount in another currency is converted there).
+        // A car trip is kilometres × the rate, which is always euros.
         amountOriginal: formData.modeOfTransport === 'CAR' ? carAmount : formData.amountOriginal,
+        currencyOriginal: formData.modeOfTransport === 'CAR' ? 'EUR' : formData.currencyOriginal,
         documentId,
         // Car travel specific fields
         distanceKm: formData.modeOfTransport === 'CAR' ? distanceKm : undefined,

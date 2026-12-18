@@ -29,6 +29,7 @@ import { PDFDocument as LibPDFDocument } from 'pdf-lib';
 import { sanitizePdfBuffer } from '../../utils/pdfSanitize.js';
 import { getEffectiveLimit } from '../../utils/effectiveLimit.js';
 import { suggestTravelDays } from '../../utils/travelDays.js';
+import { currencyOfNewTravelItem } from '../../utils/travelItemAmount.js';
 import disseminationRoutes from './dissemination.js';
 
 // Initialize the consolidation service
@@ -731,6 +732,11 @@ router.patch('/documents/:id', participantAuth, asyncHandler(async (req: Request
     },
   });
 
+  // A trip with this file attached counts differently when the file is (no longer) a meal or hotel receipt
+  if ((await prisma.travelItem.count({ where: { documentId: document.id } })) > 0) {
+    await getAiService().recalculateParticipantSummary(participant.id);
+  }
+
   res.json(updated);
 }));
 
@@ -816,20 +822,18 @@ router.post('/travel-items', participantAuth, asyncHandler(async (req: Request, 
 
   const aiService = getAiService();
 
-  // Convert currency to EUR if not already (respect the project's exchange-rate mode)
-  let amountEur = result.data.amountEur as number | undefined;
+  // The euros are worked out here, never taken from the browser: an amount in another
+  // currency is converted with the project's exchange-rate rules (see utils/travelItemAmount.ts)
   const amountOriginal = result.data.amountOriginal as number;
-  const currencyOriginal = result.data.currencyOriginal as string;
-  if (!amountEur && amountOriginal && currencyOriginal) {
-    const { convertToEurForParticipant } = await import('../../services/exchangeRate/index.js');
-    // Without a purchase date, the rate of the travel date is used
-    amountEur = await convertToEurForParticipant(
-      participant.id,
-      amountOriginal,
-      currencyOriginal,
-      (result.data.purchaseDate as Date | null) || (result.data.departureDate as Date | undefined) || undefined
-    );
-  }
+  const currencyOriginal = currencyOfNewTravelItem(result.data);
+  const { convertToEurForParticipant } = await import('../../services/exchangeRate/index.js');
+  // Without a purchase date, the rate of the travel date is used
+  const amountEur = await convertToEurForParticipant(
+    participant.id,
+    amountOriginal,
+    currencyOriginal,
+    (result.data.purchaseDate as Date | null) || (result.data.departureDate as Date | undefined) || undefined
+  );
 
   // If documentId is provided, verify it belongs to this participant
   if (result.data.documentId) {
@@ -855,10 +859,10 @@ router.post('/travel-items', participantAuth, asyncHandler(async (req: Request, 
       arrivalDate: result.data.arrivalDate || null,
       bookingReference: result.data.bookingReference || null,
       flightNumber: result.data.flightNumber || null,
-      amountOriginal: result.data.amountOriginal,
-      currencyOriginal: result.data.currencyOriginal,
+      amountOriginal,
+      currencyOriginal,
       purchaseDate: result.data.purchaseDate || null,
-      amountEur: amountEur || result.data.amountOriginal,
+      amountEur,
       checked: true, // Manually created items are checked by default
       // Car travel specific fields
       distanceKm: result.data.distanceKm || null,

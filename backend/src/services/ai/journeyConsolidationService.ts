@@ -8,7 +8,7 @@ import { convertToEurForParticipant } from '../exchangeRate/projectRecalc.js';
 import { sanitizePdfBuffer } from '../../utils/pdfSanitize.js';
 import { normalizeCountryName } from '../../utils/countryName.js';
 import { samePlace, sameTravelDay } from '../../utils/placeMatch.js';
-import { isReceiptDocument } from '../../utils/documentKinds.js';
+import { isReceiptDocument, isReceiptDocumentType } from '../../utils/documentKinds.js';
 import { isFlightProofType, readAsNotFlightProof } from '../../utils/flightProof.js';
 import { recordAiUsage } from './usageLog.js';
 
@@ -402,6 +402,13 @@ PARTICIPANT'S OWN CLASSIFICATION: ${
             newValue: `${doc.renamedFilename}: ${aiType} (read by the AI: not proof of the flight)`,
           },
         });
+      }
+
+      // A file added together with a hand-made trip is only known to be a meal or hotel receipt
+      // now: the total is worked out again, which leaves such a trip out of the travel costs
+      if (isReceiptDocumentType(documentType) && (await prisma.travelItem.count({ where: { documentId } })) > 0) {
+        const { getAiService } = await import('./index.js');
+        await getAiService().recalculateParticipantSummary(doc.participantId);
       }
 
       console.log(`[Consolidation] Stored extraction for document ${documentId}: ${parsed.documentType}`);
